@@ -4379,6 +4379,7 @@
 
 <div class="tab-nav">
   <button class="tab-btn active" data-tab="tab-dashboard" onclick="switchTab('tab-dashboard')">Dashboard</button>
+  <button class="tab-btn" data-tab="tab-watchlist" onclick="switchTab('tab-watchlist')">Watchlist</button>
   <div class="tab-more" id="tabEstimateWrap">
     <button type="button" class="tab-btn tab-more-trigger" data-tab="tab-estimate" aria-haspopup="true" aria-expanded="false" id="tabEstimateTrigger">
       Estimate
@@ -4391,12 +4392,12 @@
   </div>
   <button class="tab-btn" data-tab="tab-emissions" onclick="switchTab('tab-emissions')">Emissions</button>
   <button class="tab-btn" data-tab="tab-route" onclick="switchTab('tab-route')">Route</button>
-  <button class="tab-btn" data-tab="tab-cp" onclick="switchTab('tab-cp')">CP LIBRARY</button>
   <div class="tab-more" id="tabMoreWrap">
     <button type="button" class="tab-btn tab-more-trigger" data-tab="tab-more" aria-haspopup="true" aria-expanded="false" id="tabMoreTrigger">
       More
     </button>
     <div class="tab-more-menu" role="menu" id="tabMoreMenu">
+      <button type="button" class="tab-more-item" role="menuitem" data-tab="tab-cp">CP LIBRARY</button>
       <button type="button" class="tab-more-item" role="menuitem" data-tab="tab-bunkers">Bunkers</button>
       <button type="button" class="tab-more-item" role="menuitem" data-tab="tab-tank-cleaning">Tank Cleaning</button>
       <button type="button" class="tab-more-item" role="menuitem" data-tab="tab-ship-finance">Ship Finance</button>
@@ -4712,6 +4713,10 @@
       </div>
     </div>
   </div>
+</div>
+
+<div class="tab-panel" id="tab-watchlist">
+  <iframe id="watchlistFrame" data-src="watchlist.html" title="Watchlist"></iframe>
 </div>
 
 <div class="tab-panel" id="tab-scenario-analysis">
@@ -5031,11 +5036,12 @@ async function saveVoyageChains() {
 // ═════════════════════════════════════════════════════════════════════════════
 const TAB_STORAGE_KEY = 'arctium_active_tab';
 const ESTIMATE_TAB_IDS = ['tab-tc', 'tab-voy', 'tab-scenario-analysis'];
-const MORE_TAB_IDS = ['tab-bunkers', 'tab-tank-cleaning', 'tab-ship-finance', 'tab-voyage-actual'];
-const VALID_TABS = ['tab-dashboard', 'tab-tc', 'tab-voy', 'tab-scenario-analysis', 'tab-emissions', 'tab-route', 'tab-cp', ...MORE_TAB_IDS];
+const MORE_TAB_IDS = ['tab-cp', 'tab-bunkers', 'tab-tank-cleaning', 'tab-ship-finance', 'tab-voyage-actual'];
+const VALID_TABS = ['tab-dashboard', 'tab-watchlist', 'tab-tc', 'tab-voy', 'tab-scenario-analysis', 'tab-emissions', 'tab-route', ...MORE_TAB_IDS];
 const SHIP_FINANCE_IFRAME_SRC = 'ship-finance-calculator.html?v=20260528q';
 
 const TAB_IFRAME_IDS = {
+  'tab-watchlist': 'watchlistFrame',
   'tab-emissions': 'emissionsFrame',
   'tab-route': 'routeFrame',
   'tab-cp': 'cpFrame',
@@ -5139,7 +5145,7 @@ function postIframeUiState() {
     isAdmin,
     isOps
   };
-  ['emissionsFrame', 'routeFrame', 'cpFrame', 'bunkerFrame', 'tankCleaningFrame', 'shipFinanceFrame', 'scenarioAnalysisFrame', 'voyageActualFrame'].forEach((id) => {
+  ['watchlistFrame', 'emissionsFrame', 'routeFrame', 'cpFrame', 'bunkerFrame', 'tankCleaningFrame', 'shipFinanceFrame', 'scenarioAnalysisFrame', 'voyageActualFrame'].forEach((id) => {
     const frame = document.getElementById(id);
     if (frame?.getAttribute('src') && frame.contentWindow) {
       frame.contentWindow.postMessage(payload, '*');
@@ -5160,7 +5166,8 @@ window.addEventListener('message', (e) => {
     e.data?.type === 'arctium-ship-finance-ready' ||
     e.data?.type === 'arctium-route-ready' ||
     e.data?.type === 'arctium-cp-ready' ||
-    e.data?.type === 'arctium-scenario-analysis-ready'
+    e.data?.type === 'arctium-scenario-analysis-ready' ||
+    e.data?.type === 'arctium-watchlist-ready'
   ) {
     postIframeUiState();
   }
@@ -5283,7 +5290,7 @@ function switchTab(id) {
   if (id === 'tab-voy') {
     wirePortAutocompleteForAppSafe();
   }
-  if (id === 'tab-emissions' || id === 'tab-bunkers' || id === 'tab-tank-cleaning' || id === 'tab-ship-finance' || id === 'tab-route' || id === 'tab-cp' || id === 'tab-scenario-analysis' || id === 'tab-voyage-actual') {
+  if (id === 'tab-watchlist' || id === 'tab-emissions' || id === 'tab-bunkers' || id === 'tab-tank-cleaning' || id === 'tab-ship-finance' || id === 'tab-route' || id === 'tab-cp' || id === 'tab-scenario-analysis' || id === 'tab-voyage-actual') {
     postIframeUiState();
   }
 }
@@ -5528,7 +5535,7 @@ async function authOnLogin(user) {
   dashE2UnresolvedInit();
   const afterDataReady = () => {
     applyRoleUI();
-    if (['tab-emissions', 'tab-bunkers', 'tab-tank-cleaning', 'tab-ship-finance', 'tab-route', 'tab-scenario-analysis', 'tab-voyage-actual'].includes(getActiveTab())) postIframeUiState();
+    if (['tab-watchlist', 'tab-emissions', 'tab-bunkers', 'tab-tank-cleaning', 'tab-ship-finance', 'tab-route', 'tab-scenario-analysis', 'tab-voyage-actual'].includes(getActiveTab())) postIframeUiState();
     livePosRefreshUI();
     void reloadDashE2UnresolvedComments();
     if (typeof twelveQuotesUpdateAdminUi === 'function') twelveQuotesUpdateAdminUi();
@@ -5543,7 +5550,25 @@ async function authOnLogin(user) {
   }
 }
 
+function isLocalPreview() {
+  const host = location.hostname;
+  const local = host === 'localhost' || host === '127.0.0.1';
+  return local && new URLSearchParams(location.search).has('preview');
+}
+
 async function authInit() {
+  if (isLocalPreview()) {
+    currentUser = { id: 'local-preview', email: 'local@preview' };
+    window.currentUser = currentUser;
+    isAdmin = true;
+    isOps = false;
+    userProfileRole = 'admin';
+    authHideLogin();
+    authShowChip();
+    applyRoleUI();
+    livePosRefreshUI();
+    return;
+  }
   document.body.classList.add('auth-loading');
   const { data: { session } } = await sb.auth.getSession();
   if (session) {

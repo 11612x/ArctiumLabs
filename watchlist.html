@@ -1,0 +1,1217 @@
+<!DOCTYPE html>
+<html lang="en" data-ui-theme="dark">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Watchlist - Arctium Lab</title>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+<script src="https://unpkg.com/lightweight-charts@4.2.2/dist/lightweight-charts.standalone.production.js"></script>
+<style>
+  :root {
+    --bg: #0d0f0e;
+    --surface: #141714;
+    --surface2: #1a1d1a;
+    --border: #252825;
+    --border-light: #2e322e;
+    --text: #e8ede8;
+    --text-dim: #b8beb8;
+    --text-muted: #949a94;
+    --accent: #a8b8a8;
+    --accent-dim: #5a6a5a;
+    --accent-glow: rgba(168, 184, 168, 0.07);
+    --input-bg: #000000;
+    --up: #78b8a8;
+    --down: #b87878;
+    --season: #7898b8;
+    --season-prior: #b89858;
+    --season-old: #8a9a8a;
+  }
+
+  html[data-ui-theme="light"] {
+    --bg: #e8ede8;
+    --surface: #dde3dd;
+    --surface2: #d3d9d3;
+    --border: #b8beb8;
+    --border-light: #a8aea8;
+    --text: #0d0f0e;
+    --text-dim: #2a2e2a;
+    --text-muted: #4a504a;
+    --accent: #6a8a6a;
+    --accent-dim: #4a6a4a;
+    --accent-glow: rgba(80, 100, 80, 0.10);
+    --input-bg: #ffffff;
+  }
+
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+
+  html, body { height: 100%; }
+
+  body {
+    background: var(--bg);
+    color: var(--text);
+    font-family: 'Consolas', 'Courier New', monospace;
+    font-size: 14px;
+    line-height: 1.45;
+    overflow: hidden;
+  }
+
+  button, input { font-family: inherit; color: inherit; }
+
+  .gate {
+    height: 100%;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 16px;
+    padding: 24px;
+    text-align: center;
+    color: var(--text-muted);
+  }
+
+  .gate[hidden], .app[hidden] { display: none !important; }
+
+  .app {
+    height: 100%;
+    display: flex;
+    min-height: 0;
+  }
+
+  .list-pane, .detail-pane { display: none; min-width: 0; min-height: 0; }
+  .app.show-list .list-pane { display: flex; flex-direction: column; }
+  .app.show-detail .detail-pane { display: block; overflow: auto; }
+
+  @media (min-width: 900px) {
+    .list-pane { width: 440px; flex: 0 0 440px; border-right: 1px solid var(--border); }
+    .detail-pane { flex: 1; }
+  }
+
+  @media (max-width: 899px) {
+    .app.show-list .list-pane,
+    .app.show-detail .detail-pane { width: 100%; flex: 1; }
+  }
+
+  .list-head, .detail-inner { padding: 1rem 1rem 0.75rem; }
+  .detail-inner { padding-bottom: 1.5rem; }
+
+  .title-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+  }
+
+  h1, .detail-name {
+    font-size: 0.85rem;
+    font-weight: 700;
+    letter-spacing: 0.12em;
+    text-transform: uppercase;
+    color: var(--accent);
+  }
+
+  .icon-btn, .gate-btn, .back-btn, .seg button {
+    background: transparent;
+    border: 1px solid var(--border);
+    border-radius: 4px;
+    color: var(--text-dim);
+    cursor: pointer;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+  }
+
+  .icon-btn, .gate-btn {
+    padding: 6px 10px;
+    font-size: 12px;
+  }
+
+  .icon-btn:hover, .gate-btn:hover, .back-btn:hover, .seg button:hover { color: var(--text); }
+
+  .list-meta, .price-sub, .range-foot, .range-note, .chart-empty, .desc, .stale {
+    color: var(--text-muted);
+    font-size: 11px;
+    letter-spacing: 0.04em;
+  }
+
+  .list-meta { margin: 0.45rem 0 0.7rem; }
+
+  .search {
+    width: 100%;
+    background: var(--input-bg);
+    border: 1px solid var(--border);
+    border-radius: 4px;
+    padding: 0.5rem 0.55rem;
+    font-size: 13px;
+  }
+
+  .search:focus, .icon-btn:focus-visible, .seg button:focus-visible, .row:focus-visible, .back-btn:focus-visible {
+    outline: none;
+    border-color: var(--accent-dim);
+    box-shadow: 0 0 0 2px var(--accent-glow);
+  }
+
+  .list-scroll { overflow: auto; flex: 1; min-height: 0; }
+
+  .colhead, .row {
+    display: grid;
+    grid-template-columns: 36px minmax(0, 1fr) 76px 68px 76px;
+    gap: 8px;
+    align-items: center;
+    padding: 8px 12px;
+  }
+
+  .colhead {
+    position: sticky;
+    top: 0;
+    z-index: 1;
+    background: var(--bg);
+    color: var(--text-muted);
+    font-size: 10px;
+    letter-spacing: 0.1em;
+    text-transform: uppercase;
+    border-bottom: 1px solid var(--border);
+  }
+
+  .colhead span:nth-child(n+3), .num { text-align: right; }
+
+  .group-label {
+    padding: 12px 12px 4px;
+    color: var(--text-dim);
+    font-size: 10px;
+    letter-spacing: 0.12em;
+    text-transform: uppercase;
+  }
+
+  .row {
+    width: 100%;
+    background: transparent;
+    border: none;
+    border-bottom: 1px solid var(--border);
+    text-align: left;
+    cursor: pointer;
+  }
+
+  .row:hover { background: var(--surface); }
+  .row.active { background: var(--accent-glow); }
+
+  .badge {
+    width: 36px;
+    height: 36px;
+    border-radius: 50%;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 9px;
+    font-weight: 700;
+    letter-spacing: 0.02em;
+    color: #0d0f0e;
+  }
+
+  .name {
+    display: block;
+    font-size: 13px;
+    color: var(--text);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .row.active .name { color: var(--accent); }
+
+  .desc {
+    display: block;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .num { font-size: 12px; font-variant-numeric: tabular-nums; }
+  .up { color: var(--up); }
+  .down { color: var(--down); }
+  .flat { color: var(--text-muted); }
+  .digit.up, .digit.down { font-weight: 700; }
+  .stale { display: block; }
+
+  .back-btn {
+    display: none;
+    margin-bottom: 0.85rem;
+    padding: 6px 10px;
+    font-size: 12px;
+  }
+
+  @media (max-width: 899px) {
+    .back-btn { display: inline-flex; }
+  }
+
+  .detail-desc {
+    color: var(--text-muted);
+    font-size: 12px;
+    margin-top: 0.35rem;
+  }
+
+  .detail-head {
+    display: flex;
+    gap: 12px;
+    align-items: center;
+    margin-bottom: 1rem;
+  }
+
+  .price-main {
+    display: flex;
+    align-items: baseline;
+    gap: 10px;
+    flex-wrap: wrap;
+  }
+
+  .price-value { font-size: 2rem; letter-spacing: 0.02em; }
+  .price-unit, .price-chg { font-size: 13px; letter-spacing: 0.06em; }
+  .price-sub { margin: 0.35rem 0 1rem; }
+
+  .card {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    padding: 0.9rem 1rem 1rem;
+    margin-bottom: 0.75rem;
+  }
+
+  .card-title {
+    font-size: 10px;
+    letter-spacing: 0.12em;
+    text-transform: uppercase;
+    color: var(--text-dim);
+    margin-bottom: 0.75rem;
+  }
+
+  .card-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    margin-bottom: 0.75rem;
+  }
+
+  .card-head .card-title { margin-bottom: 0; }
+
+  .range-labels, .range-foot, .stat-row, .term-row {
+    display: flex;
+    justify-content: space-between;
+    gap: 12px;
+  }
+
+  .range-labels, .range-foot { font-size: 12px; }
+  .range-note { margin-top: 0.45rem; }
+
+  .range-track {
+    position: relative;
+    height: 8px;
+    margin: 8px 0 10px;
+    background: var(--surface2);
+    border-radius: 99px;
+  }
+
+  .range-marker {
+    position: absolute;
+    top: -3px;
+    width: 8px;
+    height: 14px;
+    border-radius: 2px;
+    background: var(--accent);
+    transform: translateX(-50%);
+  }
+
+  .term-row { align-items: center; margin-bottom: 8px; font-size: 12px; }
+  .term-row:last-child { margin-bottom: 0; }
+  .term-label { width: 28px; color: var(--text-dim); }
+  .term-row.current .term-label { color: var(--accent); }
+  .term-track { flex: 1; height: 8px; background: var(--surface2); border-radius: 99px; overflow: hidden; }
+  .term-fill { height: 100%; background: var(--accent-dim); border-radius: 99px; }
+  .term-row.current .term-fill { background: var(--accent); }
+  .term-val { width: 88px; text-align: right; }
+
+  .perf-grid {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 8px;
+  }
+
+  @media (min-width: 720px) {
+    .perf-grid { grid-template-columns: repeat(6, minmax(0, 1fr)); }
+  }
+
+  .perf-tile {
+    background: color-mix(in srgb, var(--tile) var(--mix, 16%), var(--surface2));
+    border-radius: 4px;
+    padding: 8px 6px;
+    text-align: center;
+  }
+
+  .perf-tile.up { --tile: var(--up); color: var(--up); }
+  .perf-tile.down { --tile: var(--down); color: var(--down); }
+  .perf-tile.flat { color: var(--text-muted); background: var(--surface2); }
+  .perf-label {
+    display: block;
+    font-size: 10px;
+    letter-spacing: 0.1em;
+    text-transform: uppercase;
+    color: var(--text-muted);
+    margin-bottom: 4px;
+  }
+  .perf-value { font-size: 13px; }
+
+  .seg { display: inline-flex; border: 1px solid var(--border); border-radius: 4px; overflow: hidden; }
+  .seg button {
+    border: none;
+    border-left: 1px solid var(--border);
+    border-radius: 0;
+    padding: 6px 8px;
+    font-size: 10px;
+  }
+  .seg button:first-child { border-left: none; }
+  .seg button.active { color: var(--accent); background: var(--accent-glow); }
+
+  .hist-chart { height: 240px; }
+  .chart-empty {
+    min-height: 120px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    border: 1px dashed var(--border);
+    border-radius: 4px;
+  }
+
+  .seasonals { width: 100%; height: auto; display: block; }
+  .legend { display: flex; flex-wrap: wrap; gap: 12px; margin-top: 8px; font-size: 11px; color: var(--text-muted); }
+  .legend i { display: inline-block; width: 14px; height: 3px; margin-right: 6px; vertical-align: middle; }
+
+  .stat-row {
+    padding: 6px 0;
+    border-bottom: 1px solid var(--border);
+    font-size: 13px;
+  }
+  .stat-row:last-child { border-bottom: none; }
+  .stat-row span:first-child {
+    color: var(--text-muted);
+    font-size: 10px;
+    letter-spacing: 0.1em;
+    text-transform: uppercase;
+  }
+  .empty-list { padding: 24px 12px; color: var(--text-muted); text-align: center; }
+</style>
+</head>
+<body>
+<div class="gate" id="gate">
+  <p id="gateMsg">Loading watchlist…</p>
+  <button type="button" class="gate-btn" id="gateRefresh" hidden>Refresh</button>
+</div>
+<div class="app" id="app" hidden>
+  <aside class="list-pane" id="listPane">
+    <div class="list-head">
+      <div class="title-row">
+        <h1>Watchlist</h1>
+        <button type="button" class="icon-btn" id="refreshBtn" aria-label="Refresh">Refresh</button>
+      </div>
+      <p class="list-meta" id="listMeta"></p>
+      <input class="search" id="search" type="search" placeholder="Search code, name, description" autocomplete="off">
+    </div>
+    <div class="list-scroll" id="listScroll"></div>
+  </aside>
+  <main class="detail-pane" id="detailPane"></main>
+</div>
+<script>
+const SUPABASE_URL = 'https://hxwahnackweyozhragli.supabase.co';
+const SUPABASE_ANON_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6Imh4d2FobmFja3dleW96aHJhZ2xpIiwicm9sZSI6ImFub24iLCJpYXQiOjE3Nzg2NjA5MTMsImV4cCI6MjA5NDIzNjkxM30.FQEt55o70i1ogRc52rI05rMbfAGzvI_RT_7B0HT-EeA';
+const GROUP_ORDER = [
+  'Dry indices', 'Tanker indices', 'Tanker time charter', 'Dry time charter',
+  'Crude routes', 'Product routes', 'Capesize routes', 'Panamax routes',
+  'Supramax routes', 'Handysize routes'
+];
+const NOTE_COLORS = {
+  dry: '#8fa08f', cape: '#7898b8', pmax: '#b89858', supra: '#78b8a8', handy: '#9a8a78',
+  mr: '#9878b8', lr1: '#7a98a8', lr2: '#6a90a0', afra: '#b87878', suez: '#c4a06a',
+  vlcc: '#8898a8', crude: '#a08078', product: '#88a898'
+};
+const RANGES = ['1M', '3M', '6M', '1Y', '2Y', 'All'];
+const RANGE_DAYS = { '1M': 30, '3M': 91, '6M': 182, '1Y': 365, '2Y': 730 };
+const PERF = [['1W', 7], ['1M', 30], ['3M', 91], ['6M', 182], ['1Y', 365]];
+const TENORS = ['1Y', '2Y', '3Y', '5Y'];
+
+const sb = supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
+const gate = document.getElementById('gate');
+const gateMsg = document.getElementById('gateMsg');
+const gateRefresh = document.getElementById('gateRefresh');
+const app = document.getElementById('app');
+const listMeta = document.getElementById('listMeta');
+const listScroll = document.getElementById('listScroll');
+const detailPane = document.getElementById('detailPane');
+const search = document.getElementById('search');
+
+let series = [];
+let byCode = {};
+let hist = {};
+let latestDate = null;
+let distinctDays = 0;
+let selected = null;
+let query = '';
+let rangeKey = '1Y';
+let mobileDetail = false;
+let status = 'loading';
+let loadGen = 0;
+let keepDetailScroll = false;
+let chartApi = null;
+let chartObserver = null;
+let chartToken = 0;
+let previewSample = false;
+
+function isLocalPreview() {
+  const host = location.hostname;
+  const local = host === 'localhost' || host === '127.0.0.1';
+  if (!local) return false;
+  if (new URLSearchParams(location.search).has('preview')) return true;
+  try {
+    return new URLSearchParams(window.parent.location.search).has('preview');
+  } catch (_) {
+    return false;
+  }
+}
+
+function weeklyPrints(code, start, weeks, startVal, step) {
+  const rows = [];
+  const d = new Date(start + 'T00:00:00Z');
+  let v = startVal;
+  for (let i = 0; i < weeks; i++) {
+    rows.push({ code, print_date: d.toISOString().slice(0, 10), value: Math.round(v * 1000) / 1000 });
+    d.setUTCDate(d.getUTCDate() + 7);
+    v += step;
+  }
+  return rows;
+}
+
+function localPreviewRows() {
+  const seriesRows = [
+    { code: 'BDI', name: 'BDI', grp: 'Dry indices', unit: 'pts', description: 'Baltic Dry Index', note_key: 'dry', sort_order: 10 },
+    { code: 'BSI10TC', name: 'BSI 10TC', grp: 'Dry time charter', unit: '$/d', description: 'Supramax 10TC', note_key: 'supra', sort_order: 20 },
+    { code: 'S1C', name: 'S1C', grp: 'Product routes', unit: '$/t', description: 'MR USG-UKC', note_key: 'mr', sort_order: 30 },
+    { code: 'TC-MR-1Y', name: 'MR 1Y', grp: 'Tanker time charter', unit: '$/d', description: 'MR eco 1 year', note_key: 'mr', sort_order: 40 },
+    { code: 'TC-MR-2Y', name: 'MR 2Y', grp: 'Tanker time charter', unit: '$/d', description: 'MR eco 2 year', note_key: 'mr', sort_order: 50 },
+    { code: 'TC-MR-3Y', name: 'MR 3Y', grp: 'Tanker time charter', unit: '$/d', description: 'MR eco 3 year', note_key: 'mr', sort_order: 60 },
+    { code: 'TCN-MR-1Y', name: 'MR 1Y non eco', grp: 'Hidden', unit: '$/d', description: 'MR non-eco 1 year', note_key: 'mr', sort_order: 70 },
+    { code: 'TCS-MR-1Y', name: 'MR 1Y scrubber', grp: 'Hidden', unit: '$/d', description: 'MR eco scrubber 1 year', note_key: 'mr', sort_order: 80 },
+    { code: 'C5', name: 'C5', grp: 'Capesize routes', unit: '$/t', description: 'West Australia to Qingdao', note_key: 'cape', sort_order: 90 }
+  ];
+  const printRows = [
+    ...weeklyPrints('BDI', '2024-01-05', 148, 1400, 2),
+    ...weeklyPrints('BSI10TC', '2024-01-05', 152, 12000, 25),
+    ...weeklyPrints('S1C', '2025-06-06', 78, 22.45, 0.07),
+    ...weeklyPrints('TC-MR-1Y', '2024-01-05', 152, 18000, 30),
+    ...weeklyPrints('TC-MR-2Y', '2024-01-05', 152, 17000, 20),
+    ...weeklyPrints('TC-MR-3Y', '2024-01-05', 152, 16500, 15),
+    ...weeklyPrints('TCN-MR-1Y', '2024-01-05', 152, 16000, 10),
+    ...weeklyPrints('TCS-MR-1Y', '2024-01-05', 152, 19000, 12),
+    ...weeklyPrints('C5', '2026-11-04', 2, 9.2, 0.4)
+  ];
+  return { seriesRows, printRows };
+}
+
+function escapeHtml(s) {
+  return String(s ?? '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;');
+}
+
+function isDesktop() {
+  return window.matchMedia('(min-width: 900px)').matches;
+}
+
+function addDays(iso, days) {
+  const dt = new Date(iso + 'T00:00:00Z');
+  dt.setUTCDate(dt.getUTCDate() + days);
+  return dt.toISOString().slice(0, 10);
+}
+
+function fmtDate(iso) {
+  if (!iso) return '–';
+  const [y, m, d] = iso.split('-');
+  return d + '.' + m + '.' + y;
+}
+
+function fmtDateShort(iso) {
+  if (!iso) return '';
+  const [, m, d] = iso.split('-');
+  return d + '.' + m;
+}
+
+function fmtValue(unit, v) {
+  if (v == null || !Number.isFinite(Number(v))) return '–';
+  const n = Number(v);
+  const abs = Math.abs(n);
+  const body = unit === '$/t'
+    ? abs.toLocaleString('en-GB', { minimumFractionDigits: 2, maximumFractionDigits: 3 })
+    : Math.round(abs).toLocaleString('en-GB', { maximumFractionDigits: 0 });
+  return n < 0 ? '−' + body : body;
+}
+
+function fmtDelta(unit, delta) {
+  if (delta == null || !Number.isFinite(delta)) return '–';
+  const body = fmtValue(unit, Math.abs(delta));
+  if (delta > 0) return '+' + body;
+  if (delta < 0) return '−' + body;
+  return body;
+}
+
+function fmtPct(p) {
+  if (p == null || !Number.isFinite(p)) return '–';
+  const body = Math.abs(p).toLocaleString('en-GB', { minimumFractionDigits: 1, maximumFractionDigits: 1 }) + '%';
+  if (p > 0) return '+' + body;
+  if (p < 0) return '−' + body;
+  return body;
+}
+
+function direction(n) {
+  if (n > 0) return 'up';
+  if (n < 0) return 'down';
+  return 'flat';
+}
+
+function highlightDigits(curr, prev, dir) {
+  if (!prev || dir === 'flat') return escapeHtml(curr);
+  const a = [...curr];
+  const b = [...prev];
+  const diff = a.length - b.length;
+  return a.map((ch, i) => {
+    const other = b[i - diff];
+    if (/\d/.test(ch) && other !== ch) return '<span class="digit ' + dir + '">' + ch + '</span>';
+    return escapeHtml(ch);
+  }).join('');
+}
+
+function badgeColor(key) {
+  return NOTE_COLORS[String(key || '').toLowerCase()] || '#8a948a';
+}
+
+function visibleSeries() {
+  return series.filter((s) => s.grp !== 'Hidden');
+}
+
+function latestOf(code) {
+  const h = hist[code];
+  return h && h.length ? h[h.length - 1] : null;
+}
+
+function previousOf(code) {
+  const h = hist[code];
+  return h && h.length > 1 ? h[h.length - 2] : null;
+}
+
+function printOnOrBefore(h, iso) {
+  let found = null;
+  for (const p of h) {
+    if (p.d <= iso) found = p;
+    else break;
+  }
+  return found;
+}
+
+function changePct(latest, base) {
+  if (!latest || !base || base.d === latest.d || !Number.isFinite(base.v) || base.v === 0) return null;
+  return (latest.v - base.v) / base.v * 100;
+}
+
+function perfFor(h, latest, days) {
+  if (!latest) return null;
+  const base = printOnOrBefore(h, addDays(latest.d, -(days - 3)));
+  return changePct(latest, base);
+}
+
+function ytdPct(h, latest) {
+  if (!latest) return null;
+  const year = Number(latest.d.slice(0, 4));
+  const prev = h.filter((p) => p.d.slice(0, 4) === String(year - 1));
+  const base = prev.length ? prev[prev.length - 1] : h.find((p) => p.d.slice(0, 4) === String(year));
+  return changePct(latest, base);
+}
+
+function range52(h, latest) {
+  if (!latest) return null;
+  const start = addDays(latest.d, -365);
+  const windowPts = h.filter((p) => p.d >= start && p.d <= latest.d);
+  if (!windowPts.length) return null;
+  const values = windowPts.map((p) => p.v);
+  const lo = Math.min(...values);
+  const hi = Math.max(...values);
+  const avg = values.reduce((sum, n) => sum + n, 0) / values.length;
+  const span = hi - lo;
+  const pos = span === 0 ? 1 : Math.min(1, Math.max(0, (latest.v - lo) / span));
+  return { lo, hi, avg, pos, n: windowPts.length };
+}
+
+function filterRange(h, key) {
+  if (!h || !h.length) return [];
+  if (key === 'All' || !RANGE_DAYS[key]) return h;
+  const start = addDays(h[h.length - 1].d, -RANGE_DAYS[key]);
+  return h.filter((p) => p.d >= start);
+}
+
+function dayOfYear(iso) {
+  const [y, m, d] = iso.split('-').map(Number);
+  return Math.floor((Date.UTC(y, m - 1, d) - Date.UTC(y, 0, 1)) / 86400000) + 1;
+}
+
+function uiColors() {
+  const light = document.documentElement.getAttribute('data-ui-theme') === 'light';
+  return {
+    bg: light ? '#e8ede8' : '#0d0f0e',
+    surface: light ? '#dde3dd' : '#141714',
+    text: light ? '#4a504a' : '#949a94',
+    grid: light ? '#b8beb8' : '#252825',
+    border: light ? '#b8beb8' : '#252825',
+    up: '#78b8a8',
+    down: '#b87878'
+  };
+}
+
+function showGate(msg, withRefresh) {
+  gate.hidden = false;
+  app.hidden = true;
+  gateMsg.textContent = msg;
+  gateRefresh.hidden = !withRefresh;
+}
+
+function showApp() {
+  gate.hidden = true;
+  app.hidden = false;
+}
+
+function syncLayout() {
+  const desk = isDesktop();
+  app.classList.toggle('show-list', desk || !mobileDetail);
+  app.classList.toggle('show-detail', desk || !!mobileDetail);
+}
+
+function destroyChart() {
+  if (chartObserver) {
+    chartObserver.disconnect();
+    chartObserver = null;
+  }
+  if (chartApi) {
+    chartApi.remove();
+    chartApi = null;
+  }
+}
+
+function applySelection() {
+  const fromHash = decodeURIComponent((location.hash || '').replace(/^#/, ''));
+  const visible = visibleSeries();
+  const known = visible.some((s) => s.code === fromHash);
+  if (known) {
+    selected = fromHash;
+    mobileDetail = !isDesktop();
+    return;
+  }
+  if (isDesktop()) {
+    selected = visible.some((s) => s.code === 'BSI10TC') ? 'BSI10TC' : (visible[0] ? visible[0].code : null);
+    mobileDetail = false;
+    if (selected) history.replaceState(null, '', '#' + encodeURIComponent(selected));
+  } else {
+    selected = null;
+    mobileDetail = false;
+  }
+}
+
+function selectCode(code) {
+  selected = code;
+  mobileDetail = true;
+  const current = decodeURIComponent((location.hash || '').replace(/^#/, ''));
+  if (current !== code) {
+    location.hash = encodeURIComponent(code);
+    return;
+  }
+  render();
+}
+
+function backToList() {
+  mobileDetail = false;
+  selected = null;
+  history.replaceState(null, '', location.pathname + location.search);
+  render();
+}
+
+function ingest(seriesRows, printRows) {
+  series = (seriesRows || []).slice().sort((a, b) => Number(a.sort_order) - Number(b.sort_order));
+  byCode = {};
+  for (const row of series) byCode[row.code] = row;
+  hist = {};
+  for (const row of printRows || []) {
+    const v = Number(row.value);
+    if (!Number.isFinite(v)) continue;
+    (hist[row.code] || (hist[row.code] = [])).push({ d: row.print_date, v });
+  }
+  const dates = new Set();
+  latestDate = null;
+  for (const code of Object.keys(hist)) {
+    hist[code].sort((a, b) => a.d < b.d ? -1 : a.d > b.d ? 1 : 0);
+    for (const p of hist[code]) {
+      dates.add(p.d);
+      if (!latestDate || p.d > latestDate) latestDate = p.d;
+    }
+  }
+  distinctDays = dates.size;
+  if (!latestDate) {
+    status = 'empty';
+    showGate('No prints stored yet — run /captains-report', true);
+    return;
+  }
+  status = 'ready';
+  applySelection();
+  render();
+}
+
+function renderMeta() {
+  const base = 'Latest Baltic print ' + fmtDate(latestDate) + ' · ' + distinctDays + ' days stored';
+  listMeta.textContent = previewSample ? base + ' · local preview' : base;
+}
+
+function renderList() {
+  const q = query.trim().toLowerCase();
+  const rows = visibleSeries().filter((s) => {
+    if (!q) return true;
+    return [s.code, s.name, s.description].some((v) => String(v || '').toLowerCase().includes(q));
+  });
+  const groups = new Map();
+  for (const row of rows) {
+    if (!groups.has(row.grp)) groups.set(row.grp, []);
+    groups.get(row.grp).push(row);
+  }
+  const keys = [...groups.keys()].sort((a, b) => {
+    const ia = GROUP_ORDER.indexOf(a);
+    const ib = GROUP_ORDER.indexOf(b);
+    return (ia < 0 ? 999 : ia) - (ib < 0 ? 999 : ib) || a.localeCompare(b);
+  });
+  let html = '<div class="colhead"><span></span><span></span><span>Last</span><span>Chg</span><span>Chg%</span></div>';
+  if (!keys.length) {
+    html += '<div class="empty-list">No matches</div>';
+    listScroll.innerHTML = html;
+    return;
+  }
+  for (const key of keys) {
+    html += '<div class="group-label">' + escapeHtml(key) + '</div>';
+    for (const row of groups.get(key)) html += rowHtml(row);
+  }
+  listScroll.innerHTML = html;
+}
+
+function rowHtml(row) {
+  const latest = latestOf(row.code);
+  const prev = previousOf(row.code);
+  const delta = latest && prev ? latest.v - prev.v : null;
+  const pct = latest && prev && prev.v ? (delta / prev.v) * 100 : null;
+  const dir = delta == null ? 'flat' : direction(delta);
+  const currTxt = latest ? fmtValue(row.unit, latest.v) : '–';
+  const prevTxt = prev ? fmtValue(row.unit, prev.v) : '';
+  const stale = latest && latestDate && latest.d < latestDate
+    ? '<span class="stale">' + escapeHtml(fmtDateShort(latest.d)) + '</span>'
+    : '';
+  const active = row.code === selected ? ' active' : '';
+  return '<button type="button" class="row' + active + '" data-code="' + escapeHtml(row.code) + '">' +
+    '<span class="badge" style="background:' + badgeColor(row.note_key) + '">' + escapeHtml(String(row.name || '').slice(0, 4).toUpperCase()) + '</span>' +
+    '<span class="row-name"><span class="name">' + escapeHtml(row.name) + '</span><span class="desc">' + escapeHtml(row.description || row.code) + '</span></span>' +
+    '<span class="num last">' + highlightDigits(currTxt, prevTxt, dir) + stale + '</span>' +
+    '<span class="num chg ' + dir + '">' + escapeHtml(fmtDelta(row.unit, delta)) + '</span>' +
+    '<span class="num pct ' + dir + '">' + escapeHtml(fmtPct(pct)) + '</span>' +
+    '</button>';
+}
+
+function render() {
+  showApp();
+  syncLayout();
+  renderMeta();
+  renderList();
+  renderDetail();
+}
+
+function renderDetail() {
+  destroyChart();
+  const token = ++chartToken;
+  const top = keepDetailScroll ? detailPane.scrollTop : 0;
+  const row = selected ? byCode[selected] : null;
+  if (!row || row.grp === 'Hidden') {
+    detailPane.innerHTML = '<div class="detail-inner"><p class="chart-empty">Select a series</p></div>';
+    keepDetailScroll = false;
+    return;
+  }
+  const h = hist[row.code] || [];
+  const latest = latestOf(row.code);
+  const prev = previousOf(row.code);
+  detailPane.innerHTML = '<div class="detail-inner">' +
+    '<button type="button" class="back-btn" data-back>‹ Watchlist</button>' +
+    detailHead(row) +
+    (latest ? priceBlock(row, latest, prev) + rangeCard(row, h, latest) + termCard(row) + perfCard(row, h, latest) + historyCard(row, h) + seasonCard(h) + statsCard(row, h, latest, prev) : '<p class="chart-empty">No prints for this series</p>') +
+    '</div>';
+  const ranged = filterRange(h, rangeKey);
+  requestAnimationFrame(() => {
+    if (token !== chartToken) return;
+    const chartEl = document.getElementById('histChart');
+    if (chartEl) mountHistory(chartEl, ranged, row.unit);
+  });
+  if (keepDetailScroll) detailPane.scrollTop = top;
+  keepDetailScroll = false;
+}
+
+function detailHead(row) {
+  return '<div class="detail-head"><span class="badge" style="background:' + badgeColor(row.note_key) + '">' +
+    escapeHtml(String(row.name || '').slice(0, 4).toUpperCase()) + '</span><div><div class="detail-name">' +
+    escapeHtml(row.name) + '</div><div class="detail-desc">' + escapeHtml(row.description || row.code) + '</div></div></div>';
+}
+
+function priceBlock(row, latest, prev) {
+  const delta = prev ? latest.v - prev.v : null;
+  const pct = prev && prev.v ? (delta / prev.v) * 100 : null;
+  const dir = delta == null ? 'flat' : direction(delta);
+  const kind = /^TC-/i.test(row.code) ? 'Assessment' : 'Baltic print';
+  let sub = kind + ' ' + fmtDate(latest.d);
+  if (prev) sub += ' · previous ' + fmtValue(row.unit, prev.v) + ' on ' + fmtDate(prev.d);
+  const chg = delta == null ? '' : '<span class="price-chg ' + dir + '">' + escapeHtml(fmtDelta(row.unit, delta) + ' · ' + fmtPct(pct)) + '</span>';
+  return '<div class="price-main"><span class="price-value">' + escapeHtml(fmtValue(row.unit, latest.v)) + '</span><span class="price-unit">' +
+    escapeHtml(row.unit) + '</span>' + chg + '</div><p class="price-sub">' + escapeHtml(sub) + '</p>';
+}
+
+function rangeCard(row, h, latest) {
+  const info = range52(h, latest);
+  if (!info) return '';
+  const note = info.n < 60 ? '<div class="range-note">Range covers ' + info.n + ' prints so far</div>' : '';
+  return '<section class="card"><div class="card-title">52-week range</div><div class="range-labels"><span>' +
+    escapeHtml(fmtValue(row.unit, info.lo)) + '</span><span>' + escapeHtml(fmtValue(row.unit, info.hi)) + '</span></div>' +
+    '<div class="range-track"><div class="range-marker" style="left:' + (info.pos * 100).toFixed(1) + '%"></div></div>' +
+    '<div class="range-foot"><span>Now at ' + Math.round(info.pos * 100) + '% of range</span><span>12-m avg ' +
+    escapeHtml(fmtValue(row.unit, info.avg)) + '</span></div>' + note + '</section>';
+}
+
+function termCard(row) {
+  const match = /^TC-([A-Z0-9]+)-(\d+Y)$/i.exec(row.code);
+  if (!match) return '';
+  const cls = match[1];
+  const tenor = match[2].toUpperCase();
+  const items = [];
+  for (const t of TENORS) {
+    const code = 'TC-' + cls + '-' + t;
+    const point = latestOf(code);
+    const meta = byCode[code];
+    if (!point || !meta || meta.grp === 'Hidden') continue;
+    items.push({ tenor: t, value: point.v, unit: meta.unit || row.unit, current: t === tenor });
+  }
+  if (items.length < 2) return '';
+  const max = Math.max(...items.map((item) => item.value));
+  const rows = items.map((item) => {
+    const width = max > 0 ? Math.max(0, item.value / max * 100) : 0;
+    return '<div class="term-row' + (item.current ? ' current' : '') + '"><span class="term-label">' + item.tenor +
+      '</span><div class="term-track"><div class="term-fill" style="width:' + width.toFixed(1) + '%"></div></div><span class="term-val">' +
+      escapeHtml(fmtValue(item.unit, item.value)) + '</span></div>';
+  }).join('');
+  return '<section class="card"><div class="card-title">Term structure</div>' + rows + '</section>';
+}
+
+function perfCard(row, h, latest) {
+  const tiles = PERF.map(([label, days]) => tileHtml(label, perfFor(h, latest, days)));
+  tiles.splice(4, 0, tileHtml('YTD', ytdPct(h, latest)));
+  return '<section class="card"><div class="card-title">Performance</div><div class="perf-grid">' + tiles.join('') + '</div></section>';
+}
+
+function tileHtml(label, pct) {
+  if (pct == null) {
+    return '<div class="perf-tile flat"><span class="perf-label">' + label + '</span><span class="perf-value">–</span></div>';
+  }
+  const dir = direction(pct);
+  const mix = Math.max(10, Math.min(42, Math.round(Math.abs(pct) * 1.4)));
+  return '<div class="perf-tile ' + dir + '" style="--mix:' + mix + '%"><span class="perf-label">' + label +
+    '</span><span class="perf-value">' + escapeHtml(fmtPct(pct)) + '</span></div>';
+}
+
+function historyCard(row, h) {
+  const pts = filterRange(h, rangeKey);
+  const tabs = RANGES.map((key) => '<button type="button" data-range="' + key + '"' + (key === rangeKey ? ' class="active"' : '') + '>' + key + '</button>').join('');
+  const body = pts.length < 2
+    ? '<p class="chart-empty">Needs at least two prints</p>'
+    : '<div id="histChart" class="hist-chart"></div>';
+  return '<section class="card"><div class="card-head"><div class="card-title">History</div><div class="seg" role="group" aria-label="History range">' +
+    tabs + '</div></div>' + body + '</section>';
+}
+
+function seasonCard(h) {
+  return '<section class="card"><div class="card-title">Seasonals</div>' + seasonalSvg(h) + '</section>';
+}
+
+function seasonalSvg(h) {
+  if (!h || h.length < 2) return '<p class="chart-empty">Needs at least two prints</p>';
+  const byYear = new Map();
+  for (const p of h) {
+    const year = p.d.slice(0, 4);
+    if (!byYear.has(year)) byYear.set(year, []);
+    byYear.get(year).push(p);
+  }
+  const years = [...byYear.keys()].sort().slice(-3);
+  const sets = years.map((year) => {
+    const pts = byYear.get(year);
+    const base = pts[0].v;
+    return {
+      year,
+      points: pts.map((p) => ({ doy: dayOfYear(p.d), pct: base ? (p.v - base) / base * 100 : 0 }))
+    };
+  }).filter((set) => set.points.length > 1);
+  if (!sets.length) return '<p class="chart-empty">Needs at least two prints</p>';
+  let lo = 0;
+  let hi = 0;
+  for (const set of sets) {
+    for (const p of set.points) {
+      lo = Math.min(lo, p.pct);
+      hi = Math.max(hi, p.pct);
+    }
+  }
+  const pad = Math.max(1, (hi - lo) * 0.08);
+  lo -= pad;
+  hi += pad;
+  const colors = uiColors();
+  const width = 640;
+  const height = 230;
+  const padL = 44;
+  const padR = 12;
+  const padT = 12;
+  const padB = 28;
+  const innerW = width - padL - padR;
+  const innerH = height - padT - padB;
+  const x = (doy) => padL + ((doy - 1) / 365) * innerW;
+  const y = (pct) => padT + (1 - (pct - lo) / (hi - lo || 1)) * innerH;
+  const months = [['Jan', 1], ['Apr', 91], ['Jul', 182], ['Oct', 274]];
+  let svg = '<svg class="seasonals" viewBox="0 0 ' + width + ' ' + height + '" role="img" aria-label="Seasonals">';
+  svg += '<line x1="' + padL + '" x2="' + (padL + innerW) + '" y1="' + y(0) + '" y2="' + y(0) + '" stroke="' + colors.grid + '" stroke-dasharray="3 3"/>';
+  for (const [label, doy] of months) {
+    const px = x(doy);
+    svg += '<line x1="' + px + '" x2="' + px + '" y1="' + padT + '" y2="' + (padT + innerH) + '" stroke="' + colors.grid + '"/>';
+    svg += '<text x="' + px + '" y="' + (height - 8) + '" fill="' + colors.text + '" font-size="11" font-family="Consolas, monospace">' + label + '</text>';
+  }
+  svg += '<text x="4" y="' + (y(hi) + 4) + '" fill="' + colors.text + '" font-size="11" font-family="Consolas, monospace">' + hi.toFixed(0) + '</text>';
+  svg += '<text x="4" y="' + (y(lo) + 4) + '" fill="' + colors.text + '" font-size="11" font-family="Consolas, monospace">' + lo.toFixed(0) + '</text>';
+  sets.forEach((set, index) => {
+    const style = seasonStyle(index, sets.length);
+    const points = set.points.map((p) => x(p.doy).toFixed(1) + ',' + y(p.pct).toFixed(1)).join(' ');
+    svg += '<polyline fill="none" stroke="' + style.color + '" stroke-width="' + style.width + '" points="' + points + '"/>';
+    if (style.current) {
+      const last = set.points[set.points.length - 1];
+      svg += '<circle cx="' + x(last.doy).toFixed(1) + '" cy="' + y(last.pct).toFixed(1) + '" r="3.5" fill="' + style.color + '"/>';
+    }
+  });
+  svg += '</svg><div class="legend">';
+  for (let i = sets.length - 1; i >= 0; i--) {
+    const style = seasonStyle(i, sets.length);
+    svg += '<span><i style="background:' + style.color + '"></i>' + sets[i].year + '</span>';
+  }
+  svg += '</div>';
+  return svg;
+}
+
+function seasonStyle(index, count) {
+  if (index === count - 1) return { color: '#7898b8', width: 2.6, current: true };
+  if (index === count - 2) return { color: '#b89858', width: 1.25, current: false };
+  return { color: '#8a9a8a', width: 1.15, current: false };
+}
+
+function statsCard(row, h, latest, prev) {
+  const info = range52(h, latest);
+  const year = latest.d.slice(0, 4);
+  const ytd = h.filter((p) => p.d.slice(0, 4) === year);
+  const ytdAvg = ytd.length ? ytd.reduce((sum, p) => sum + p.v, 0) / ytd.length : null;
+  const rows = [
+    ['Last print', fmtDate(latest.d)],
+    ['Previous', prev ? fmtValue(row.unit, prev.v) : '–'],
+    ['52-wk high', info ? fmtValue(row.unit, info.hi) : '–'],
+    ['52-wk low', info ? fmtValue(row.unit, info.lo) : '–'],
+    ['YTD average', ytdAvg == null ? '–' : fmtValue(row.unit, ytdAvg)],
+    ['Unit', row.unit],
+    ['Prints stored', String(h.length)]
+  ];
+  const tc = /^TC-([A-Z0-9]+)-(\d+Y)$/i.exec(row.code);
+  if (tc) {
+    const nonEco = latestOf('TCN-' + tc[1] + '-' + tc[2].toUpperCase());
+    const scrub = latestOf('TCS-' + tc[1] + '-' + tc[2].toUpperCase());
+    if (nonEco) {
+      rows.push(['Non-eco', fmtValue(row.unit, nonEco.v)]);
+      rows.push(['Eco premium', fmtValue(row.unit, latest.v - nonEco.v)]);
+    }
+    if (scrub) rows.push(['Eco scrubber', fmtValue(row.unit, scrub.v)]);
+  }
+  return '<section class="card"><div class="card-title">Key stats</div>' +
+    rows.map((pair) => '<div class="stat-row"><span>' + escapeHtml(pair[0]) + '</span><span>' + escapeHtml(pair[1]) + '</span></div>').join('') +
+    '</section>';
+}
+
+function mountHistory(el, points, unit) {
+  if (!window.LightweightCharts || points.length < 2) {
+    el.outerHTML = '<p class="chart-empty">Needs at least two prints</p>';
+    return;
+  }
+  const colors = uiColors();
+  const up = points[points.length - 1].v >= points[0].v;
+  const line = up ? colors.up : colors.down;
+  try {
+    chartApi = LightweightCharts.createChart(el, {
+      width: el.clientWidth || 320,
+      height: 240,
+      layout: {
+        background: { type: 'solid', color: colors.surface },
+        textColor: colors.text,
+        fontFamily: 'Consolas, Courier New, monospace'
+      },
+      grid: { vertLines: { color: colors.grid }, horzLines: { color: colors.grid } },
+      rightPriceScale: { borderColor: colors.border },
+      timeScale: { borderColor: colors.border },
+      crosshair: { mode: (LightweightCharts.CrosshairMode && LightweightCharts.CrosshairMode.Normal) || 0 }
+    });
+    const area = chartApi.addAreaSeries({
+      lineColor: line,
+      topColor: hexAlpha(line, 0.28),
+      bottomColor: hexAlpha(line, 0.02),
+      lineWidth: 2,
+      priceLineVisible: false,
+      priceFormat: unit === '$/t'
+        ? { type: 'price', precision: 3, minMove: 0.001 }
+        : { type: 'price', precision: 0, minMove: 1 }
+    });
+    const data = points.map((p) => ({ time: p.d, value: p.v }));
+    area.setData(data);
+    area.setMarkers([{ time: data[data.length - 1].time, position: 'inBar', color: line, shape: 'circle', size: 1 }]);
+    chartApi.timeScale().fitContent();
+    chartObserver = new ResizeObserver(() => {
+      if (chartApi) chartApi.applyOptions({ width: el.clientWidth || 320 });
+    });
+    chartObserver.observe(el);
+  } catch (err) {
+    el.outerHTML = '<p class="chart-empty">Needs at least two prints</p>';
+  }
+}
+
+function hexAlpha(hex, alpha) {
+  const n = hex.replace('#', '');
+  return 'rgba(' + parseInt(n.slice(0, 2), 16) + ',' + parseInt(n.slice(2, 4), 16) + ',' + parseInt(n.slice(4, 6), 16) + ',' + alpha + ')';
+}
+
+async function fetchPrints(since) {
+  const pageSize = 1000;
+  const rows = [];
+  for (let from = 0; from < 200000; from += pageSize) {
+    const { data, error } = await sb
+      .from('market_prints')
+      .select('code,print_date,value')
+      .gte('print_date', since)
+      .order('print_date', { ascending: true })
+      .range(from, from + pageSize - 1);
+    if (error) throw error;
+    rows.push(...(data || []));
+    if (!data || data.length < pageSize) break;
+  }
+  return rows;
+}
+
+async function load() {
+  const gen = ++loadGen;
+  const first = status !== 'ready';
+  if (first) showGate('Loading watchlist…', false);
+  try {
+    const { data: { session } } = await sb.auth.getSession();
+    if (gen !== loadGen) return;
+    if (!session) {
+      if (isLocalPreview()) {
+        previewSample = true;
+        const sample = localPreviewRows();
+        if (gen !== loadGen) return;
+        ingest(sample.seriesRows, sample.printRows);
+        return;
+      }
+      previewSample = false;
+      status = 'signedout';
+      showGate('Sign in to view the watchlist', false);
+      return;
+    }
+    previewSample = false;
+    const since = addDays(new Date().toISOString().slice(0, 10), -365 * 3);
+    const [seriesRes, prints] = await Promise.all([
+      sb.from('market_series').select('code,name,grp,unit,description,note_key,sort_order').order('sort_order'),
+      fetchPrints(since)
+    ]);
+    if (gen !== loadGen) return;
+    if (seriesRes.error) throw seriesRes.error;
+    ingest(seriesRes.data || [], prints);
+  } catch (err) {
+    if (gen !== loadGen) return;
+    status = 'error';
+    showGate(err && err.message ? err.message : 'Could not load the watchlist', true);
+  }
+}
+
+window.__watchlistSetData = function (seriesRows, printRows) {
+  loadGen += 1;
+  ingest(seriesRows, printRows);
+};
+
+function receiveUiState(data) {
+  if (!data || data.type !== 'arctium-ui') return;
+  document.documentElement.setAttribute('data-ui-theme', data.theme === 'light' ? 'light' : 'dark');
+  if (status === 'ready') {
+    keepDetailScroll = true;
+    renderDetail();
+  }
+}
+
+try {
+  const parentTheme = window.parent.document.documentElement.getAttribute('data-ui-theme');
+  if (parentTheme === 'light' || parentTheme === 'dark') {
+    document.documentElement.setAttribute('data-ui-theme', parentTheme);
+  }
+} catch (_) {}
+
+window.addEventListener('message', (e) => receiveUiState(e.data));
+window.addEventListener('hashchange', () => {
+  if (status !== 'ready') return;
+  const code = decodeURIComponent((location.hash || '').replace(/^#/, ''));
+  if (!visibleSeries().some((s) => s.code === code)) return;
+  selected = code;
+  mobileDetail = true;
+  render();
+});
+window.addEventListener('resize', () => {
+  if (status !== 'ready') return;
+  if (isDesktop() && !selected) applySelection();
+  syncLayout();
+  const el = document.getElementById('histChart');
+  if (chartApi && el) chartApi.applyOptions({ width: el.clientWidth || 320 });
+});
+
+document.getElementById('refreshBtn').addEventListener('click', () => load());
+gateRefresh.addEventListener('click', () => load());
+search.addEventListener('input', () => {
+  query = search.value;
+  if (status === 'ready') renderList();
+});
+listScroll.addEventListener('click', (e) => {
+  const row = e.target.closest('[data-code]');
+  if (!row) return;
+  selectCode(row.getAttribute('data-code'));
+});
+detailPane.addEventListener('click', (e) => {
+  if (e.target.closest('[data-back]')) {
+    backToList();
+    return;
+  }
+  const tab = e.target.closest('[data-range]');
+  if (!tab) return;
+  rangeKey = tab.getAttribute('data-range');
+  keepDetailScroll = true;
+  renderDetail();
+});
+
+if (window.parent !== window) {
+  window.parent.postMessage({ type: 'arctium-watchlist-ready' }, '*');
+}
+load();
+</script>
+</body>
+</html>
