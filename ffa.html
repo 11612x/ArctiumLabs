@@ -1,0 +1,1529 @@
+<!DOCTYPE html>
+<html lang="en" data-ui-theme="dark">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Tanker FFA - Arctium Lab</title>
+<link rel="icon" href="Favicon.svg" type="image/svg+xml">
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+<script src="https://unpkg.com/lightweight-charts@4.2.2/dist/lightweight-charts.standalone.production.js"></script>
+<script>
+(function () {
+  var guestKey = 'arctium_ui_theme_v1_guest';
+  var theme = localStorage.getItem(guestKey);
+  if (theme !== 'light' && theme !== 'dark') {
+    for (var i = 0; i < localStorage.length; i++) {
+      var key = localStorage.key(i);
+      if (key && key.indexOf('arctium_ui_theme_v1_') === 0) {
+        var v = localStorage.getItem(key);
+        if (v === 'light' || v === 'dark') { theme = v; break; }
+      }
+    }
+  }
+  document.documentElement.setAttribute('data-ui-theme', theme === 'light' ? 'light' : 'dark');
+})();
+</script>
+<style>
+  :root {
+    --bg: #0d0f0e;
+    --surface: #141714;
+    --surface2: #1a1d1a;
+    --border: #252825;
+    --border-light: #2e322e;
+    --text: #e8ede8;
+    --text-dim: #b8beb8;
+    --text-muted: #949a94;
+    --accent: #a8b8a8;
+    --accent-dim: #5a6a5a;
+    --accent-glow: rgba(168, 184, 168, 0.07);
+    --input-bg: #000000;
+    --up: #78b8a8;
+    --down: #b87878;
+    --amber: #b89858;
+  }
+
+  html[data-ui-theme="light"] {
+    --bg: #e8ede8;
+    --surface: #dde3dd;
+    --surface2: #d3d9d3;
+    --border: #b8beb8;
+    --border-light: #a8aea8;
+    --text: #0d0f0e;
+    --text-dim: #2a2e2a;
+    --text-muted: #4a504a;
+    --accent: #6a8a6a;
+    --accent-dim: #4a6a4a;
+    --accent-glow: rgba(80, 100, 80, 0.10);
+    --input-bg: #ffffff;
+  }
+
+  input, select, textarea { background-color: var(--input-bg); }
+
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body { height: 100%; }
+  body {
+    background: var(--bg);
+    color: var(--text);
+    font-family: 'Consolas', 'Courier New', monospace;
+    font-size: 14px;
+    line-height: 1.45;
+    overflow: hidden;
+  }
+  button, input, select { font-family: inherit; color: inherit; }
+
+  .gate {
+    height: 100%;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 16px;
+    padding: 24px;
+    text-align: center;
+    color: var(--text-muted);
+  }
+  .gate[hidden], .app[hidden] { display: none !important; }
+  .gate-btn, .back-btn, .seg button, .text-btn {
+    background: transparent;
+    border: 1px solid var(--border);
+    border-radius: 4px;
+    color: var(--text-dim);
+    cursor: pointer;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+  }
+  .gate-btn, .text-btn { padding: 6px 10px; font-size: 12px; }
+  .gate-btn:hover, .back-btn:hover, .seg button:hover, .text-btn:hover { color: var(--text); }
+
+  .app { height: 100%; min-height: 0; display: flex; }
+  .board {
+    flex: 1;
+    min-width: 0;
+    min-height: 0;
+    display: flex;
+    flex-direction: column;
+  }
+  .detail-pane { display: none; min-width: 0; min-height: 0; }
+  .app.has-route .detail-pane { display: block; overflow: auto; }
+  @media (min-width: 900px) {
+    .app.has-route .detail-pane {
+      width: 460px;
+      flex: 0 0 460px;
+      border-left: 1px solid var(--border);
+    }
+  }
+  @media (max-width: 899px) {
+    .app.has-route .board { display: none; }
+    .app.has-route .detail-pane { width: 100%; flex: 1; }
+    .back-btn { display: inline-flex; }
+  }
+
+  .page-head, .controls, .movers { padding-left: 1.1rem; padding-right: 1.1rem; }
+  .page-head { padding-top: 1rem; padding-bottom: 0.35rem; }
+  h1, .detail-name {
+    font-size: 0.85rem;
+    font-weight: 700;
+    letter-spacing: 0.12em;
+    text-transform: uppercase;
+    color: var(--accent);
+  }
+  .sub, .foot, .route-sub, .ws-line, .tile-label, .legend, .note {
+    color: var(--text-muted);
+    font-size: 11px;
+    letter-spacing: 0.04em;
+  }
+  .sub { margin-top: 0.3rem; text-transform: uppercase; }
+  .fresh.stale { color: var(--down); }
+
+  .movers { display: flex; flex-wrap: wrap; gap: 8px; padding-bottom: 0.75rem; }
+  .chip {
+    border: 1px solid var(--border);
+    background: var(--surface);
+    border-radius: 4px;
+    padding: 6px 8px;
+    font-size: 11px;
+    letter-spacing: 0.04em;
+    cursor: pointer;
+    color: var(--text-dim);
+  }
+  .chip.up { color: var(--up); }
+  .chip.down { color: var(--down); }
+  .chip:hover { border-color: var(--accent-dim); }
+
+  .controls {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    align-items: center;
+    padding-bottom: 0.75rem;
+  }
+  .seg { display: inline-flex; border: 1px solid var(--border); border-radius: 4px; overflow: hidden; }
+  #detailTenor.seg { flex-wrap: wrap; max-width: 100%; }
+  .seg button {
+    border: none;
+    border-left: 1px solid var(--border);
+    border-radius: 0;
+    padding: 6px 8px;
+    font-size: 10px;
+  }
+  .seg button:first-child { border-left: none; }
+  .seg button.active { color: var(--accent); background: var(--accent-glow); }
+  select.tenor {
+    background: var(--input-bg);
+    border: 1px solid var(--border);
+    border-radius: 4px;
+    padding: 6px 8px;
+    font-size: 11px;
+    letter-spacing: 0.06em;
+  }
+
+  .board { overflow: auto; }
+  .table-scroll {
+    flex: none;
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+    width: 100%;
+    min-width: 0;
+    padding: 0 1.1rem 1.1rem;
+  }
+  .ffa-card {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    padding: 16px 18px;
+    width: 100%;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+  }
+  .ffa-card-head {
+    font-size: 12px;
+    font-weight: 700;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    color: var(--text);
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 0;
+    border: none;
+  }
+  .ffa-card-head::after {
+    content: '';
+    flex: 1;
+    height: 1px;
+    background: var(--border);
+  }
+  .ffa-card-count {
+    font-size: 11px;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    color: var(--text-dim);
+  }
+  .ffa-card-scroll {
+    overflow: auto;
+    max-height: min(57.2vh, 528px);
+    border: 1px solid var(--border);
+    border-radius: 5px;
+    width: 100%;
+    min-width: 0;
+  }
+  table.ffa {
+    width: max-content;
+    min-width: 100%;
+    border-collapse: collapse;
+    font-size: 11px;
+  }
+  table.ffa th, table.ffa td {
+    padding: 6px 7px;
+    border-bottom: 1px solid var(--border);
+    white-space: nowrap;
+    vertical-align: top;
+    text-align: center;
+  }
+  table.ffa th {
+    position: sticky;
+    top: 0;
+    z-index: 2;
+    background: var(--surface2);
+    color: var(--text-muted);
+    font-size: 9px;
+    font-weight: 400;
+    letter-spacing: 0.06em;
+    line-height: 1.25;
+    text-transform: uppercase;
+  }
+  table.ffa .th-sub {
+    margin-top: 2px;
+    font-size: 8px;
+    letter-spacing: 0.04em;
+    color: var(--text-dim);
+  }
+  table.ffa th.sticky, table.ffa td.sticky {
+    position: sticky;
+    left: 0;
+    text-align: left;
+    background: var(--surface);
+    z-index: 1;
+    min-width: 188px;
+    width: 188px;
+    white-space: nowrap;
+    box-shadow: none;
+  }
+  table.ffa th.sticky { z-index: 3; background: var(--surface2); }
+  table.ffa tbody tr.route { cursor: pointer; }
+  table.ffa tbody tr.route:hover td { background: var(--surface2); }
+  table.ffa tbody tr.route:hover td.sticky { background: var(--surface2); }
+  table.ffa td.col-hot,
+  table.ffa th.col-hot,
+  table.ffa td.sticky.col-hot,
+  table.ffa th.sticky.col-hot { background: var(--surface2); }
+  table.ffa tr.group td {
+    color: var(--text-dim);
+    font-size: 10px;
+    letter-spacing: 0.12em;
+    text-transform: uppercase;
+    background: var(--surface2);
+    position: sticky;
+    left: 0;
+  }
+  .cell-val { font-size: 13px; font-variant-numeric: tabular-nums; color: var(--text); }
+  .cell-chg { font-size: 10px; letter-spacing: 0.03em; }
+  .up { color: var(--up); }
+  .down { color: var(--down); }
+  .flat { color: var(--text-muted); }
+  .route-code { color: var(--text); font-size: 12px; }
+  .unverified {
+    display: inline-block;
+    margin-left: 6px;
+    color: var(--amber);
+    font-size: 9px;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+  }
+  .foot { padding: 0.8rem 1.1rem 1.1rem; text-transform: uppercase; }
+
+  .detail-inner { padding: 1rem 1rem 1.5rem; }
+  .detail-top { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+  .close-x {
+    flex: none;
+    width: 22px;
+    height: 22px;
+    margin: 0;
+    padding: 0;
+    border: none;
+    background: transparent;
+    color: var(--text-muted);
+    font-size: 18px;
+    line-height: 1;
+    cursor: pointer;
+  }
+  .close-x:hover { color: var(--text); }
+  .back-btn { display: none; margin-bottom: 0.85rem; padding: 6px 10px; font-size: 12px; }
+  .detail-sub { color: var(--text-muted); font-size: 12px; margin: 0.35rem 0 0.9rem; }
+  .tiles { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; margin-bottom: 0.75rem; }
+  .tile {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 4px;
+    padding: 8px;
+  }
+  .tile-label { text-transform: uppercase; letter-spacing: 0.1em; }
+  .tile-val { font-size: 1.15rem; margin-top: 4px; font-variant-numeric: tabular-nums; }
+  .ws-line { margin: 0.15rem 0 0.85rem; text-transform: uppercase; }
+  .card {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    padding: 0.9rem 1rem 1rem;
+    margin-bottom: 0.75rem;
+  }
+  .card-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 0.75rem; }
+  .card-title {
+    font-size: 10px;
+    letter-spacing: 0.12em;
+    text-transform: uppercase;
+    color: var(--text-dim);
+  }
+  .hist-chart { height: 240px; }
+  .chart-empty {
+    min-height: 120px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    border: 1px dashed var(--border);
+    border-radius: 4px;
+    color: var(--text-muted);
+    font-size: 11px;
+  }
+  .legend { display: flex; flex-wrap: wrap; gap: 12px; margin-top: 8px; }
+  .legend i { display: inline-block; width: 14px; height: 3px; margin-right: 6px; vertical-align: middle; }
+  .detail-table-scroll { overflow: auto; max-height: 280px; }
+  table.mini { width: 100%; border-collapse: separate; border-spacing: 0; font-size: 11px; }
+  table.mini th, table.mini td { padding: 6px; border-bottom: 1px solid var(--border); white-space: nowrap; text-align: right; }
+  table.mini th { position: sticky; top: 0; background: var(--surface); color: var(--text-muted); font-weight: 400; letter-spacing: 0.08em; text-transform: uppercase; font-size: 10px; }
+  table.mini td:first-child, table.mini th:first-child { text-align: left; position: sticky; left: 0; background: var(--surface); }
+  #detailTenor { margin-bottom: 0.35rem; flex-wrap: wrap; }
+</style>
+</head>
+<body>
+<div class="gate" id="gate">
+  <p id="gateMsg">Loading…</p>
+  <button type="button" class="gate-btn" id="gateRefresh" hidden>Refresh</button>
+</div>
+<div class="app" id="app" hidden>
+  <section class="board">
+    <header class="page-head">
+      <h1>Tanker FFA</h1>
+      <p class="sub" id="headMeta"></p>
+    </header>
+    <div class="controls">
+      <div class="seg" id="viewSeg">
+        <button type="button" data-view="curve" class="active">Forward curve</button>
+        <button type="button" data-view="history">Date history</button>
+      </div>
+      <div class="seg" id="chgSeg">
+        <button type="button" data-chg="pct" class="active">%</button>
+        <button type="button" data-chg="pts">Pts</button>
+      </div>
+      <div id="histControls" hidden>
+        <select class="tenor" id="tenorSelect" aria-label="Tenor"></select>
+        <div class="seg" id="rangeSeg">
+          <button type="button" data-range="1M">1M</button>
+          <button type="button" data-range="3M">3M</button>
+          <button type="button" data-range="All" class="active">All</button>
+        </div>
+        <div class="seg" id="alignSeg">
+          <button type="button" data-align="rolling" class="active">Rolling tenor</button>
+          <button type="button" data-align="fixed">Fixed contract</button>
+        </div>
+      </div>
+    </div>
+    <p class="note" style="padding: 0 1.1rem 0.45rem;">Day chg is the Baltic reported change.</p>
+    <div class="table-scroll" id="tableScroll"></div>
+    <p class="foot">Baltic Exchange FFA assessments via BRS</p>
+  </section>
+  <main class="detail-pane" id="detailPane"></main>
+</div>
+<script>
+const SUPABASE_URL = 'https://hxwahnackweyozhragli.supabase.co';
+const SUPABASE_ANON_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6Imh4d2FobmFja3dleW96aHJhZ2xpIiwicm9sZSI6ImFub24iLCJpYXQiOjE3Nzg2NjA5MTMsImV4cCI6MjA5NDIzNjkxM30.FQEt55o70i1ogRc52rI05rMbfAGzvI_RT_7B0HT-EeA';
+const TENORS = [
+  ['BALMO', 'BALMO'],
+  ['CURMON', 'CURMON'],
+  ['M+1', '+1_M'],
+  ['M+2', '+2_M'],
+  ['M+3', '+3_M'],
+  ['M+4', '+4_M'],
+  ['M+5', '+5_M'],
+  ['CURQ', 'CURQ'],
+  ['Q+1', '+1Q'],
+  ['Q+2', '+2Q'],
+  ['Q+3', '+3Q'],
+  ['Q+4', '+4Q'],
+  ['Q+5', '+5Q'],
+  ['Cal+1', '+1CAL'],
+  ['Cal+2', '+2CAL'],
+  ['Cal+3', '+3CAL'],
+  ['Cal+4', '+4CAL']
+];
+const TILE_TENORS = [['BALMO', 'BALMO'], ['M+1', '+1_M'], ['Q+1', '+1Q'], ['Cal+1', '+1CAL']];
+const SHORT_NAMES = {
+  TD19: 'Cross Med.',
+  TD20: 'WAF-UKC',
+  TD25: 'USG-ARA',
+  TD7: 'NS-UKC',
+  TD8: 'Kuwait-SPORE',
+  TD15: 'WAF-CHN',
+  TD22: 'USG-CHN',
+  TD28: 'WCC-CHN',
+  TD3: 'MEG-CHN',
+  TC2: 'UKC-USAC',
+  TC5: 'MEG-JPN',
+  TC6: 'ALGERIA-EUMED',
+  TC7: 'SPORE-ECA',
+  TC11: 'SKOREA-SPORE',
+  TC12: 'WCI-JAP',
+  TC14: 'USG-UKC',
+  TC15: 'MED-FE',
+  TC17: 'MEG-EAF',
+  TC18: 'USG-BRZ',
+  TC20: 'MEG-UKC',
+  TC23: 'ARA-UKC'
+};
+const RANGE_DAYS = { '1M': 30, '3M': 91 };
+
+function isOfflineShell() {
+  const host = location.hostname;
+  if (location.protocol === 'file:' || host === 'localhost' || host === '127.0.0.1' || host === '') return true;
+  try {
+    const parentHost = window.parent.location.hostname;
+    const parentProto = window.parent.location.protocol;
+    return parentProto === 'file:' || parentHost === 'localhost' || parentHost === '127.0.0.1' || parentHost === '';
+  } catch (_) {
+    return false;
+  }
+}
+
+function isLocalPreview() {
+  if (isOfflineShell()) return true;
+  if (new URLSearchParams(location.search).has('preview')) return true;
+  try {
+    return new URLSearchParams(window.parent.location.search).has('preview');
+  } catch (_) {
+    return false;
+  }
+}
+
+const sb = (!isLocalPreview() && window.supabase)
+  ? supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY)
+  : null;
+
+const gate = document.getElementById('gate');
+const gateMsg = document.getElementById('gateMsg');
+const gateRefresh = document.getElementById('gateRefresh');
+const app = document.getElementById('app');
+const headMeta = document.getElementById('headMeta');
+const tableScroll = document.getElementById('tableScroll');
+const detailPane = document.getElementById('detailPane');
+const histControls = document.getElementById('histControls');
+const tenorSelect = document.getElementById('tenorSelect');
+
+let routes = [];
+let curves = [];
+let movers = [];
+let wsByProduct = {};
+let spotByProduct = {};
+let latestDate = null;
+let viewMode = 'curve';
+let changeMode = 'pct';
+let histTenor = '+1_M';
+let histRange = 'All';
+let alignMode = 'rolling';
+let chartTenor = '+1_M';
+let status = 'loading';
+let loadGen = 0;
+let previewSample = false;
+let detailToken = 0;
+let curveChart = null;
+let histChart = null;
+let curveObserver = null;
+let histObserver = null;
+
+function addDays(iso, days) {
+  const d = new Date(iso + 'T00:00:00Z');
+  d.setUTCDate(d.getUTCDate() + days);
+  return d.toISOString().slice(0, 10);
+}
+
+function todayIso() {
+  const d = new Date();
+  const z = (n) => String(n).padStart(2, '0');
+  return d.getFullYear() + '-' + z(d.getMonth() + 1) + '-' + z(d.getDate());
+}
+
+function businessDaysSince(iso) {
+  let n = 0;
+  const d = new Date(iso + 'T00:00:00Z');
+  const end = new Date(todayIso() + 'T00:00:00Z');
+  d.setUTCDate(d.getUTCDate() + 1);
+  while (d <= end) {
+    const day = d.getUTCDay();
+    if (day !== 0 && day !== 6) n += 1;
+    d.setUTCDate(d.getUTCDate() + 1);
+  }
+  return n;
+}
+
+function fmtDate(iso) {
+  if (!iso) return '—';
+  const months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+  const [y, m, d] = iso.split('-').map(Number);
+  return d + ' ' + months[m - 1] + ' ' + y;
+}
+
+function fmtShort(iso) {
+  if (!iso) return '—';
+  const months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+  const parts = iso.split('-').map(Number);
+  return parts[2] + ' ' + months[parts[1] - 1];
+}
+
+function num(v) {
+  if (v == null || v === '') return null;
+  const n = Number(v);
+  return Number.isFinite(n) ? n : null;
+}
+
+function fmtDollar(v) {
+  const n = num(v);
+  if (n == null) return '—';
+  const dp = Math.abs(n) < 10 ? 3 : 2;
+  return n.toLocaleString('en-US', { minimumFractionDigits: dp, maximumFractionDigits: dp });
+}
+
+function fmtPlain(v) {
+  const n = num(v);
+  if (n == null) return '';
+  const dp = Math.abs(n) < 10 ? 3 : 2;
+  return n.toFixed(dp);
+}
+
+function fmtWs(v) {
+  const n = num(v);
+  if (n == null) return '—';
+  return n.toLocaleString('en-US', { minimumFractionDigits: 1, maximumFractionDigits: 1 });
+}
+
+function fmtSpot(v) {
+  const n = num(v);
+  if (n == null) return '—';
+  const dp = Math.abs(n) >= 1000 ? 0 : 2;
+  return n.toLocaleString('en-US', { minimumFractionDigits: dp, maximumFractionDigits: dp });
+}
+
+function fmtSigned(v, dp) {
+  const n = num(v);
+  if (n == null) return '';
+  const body = Math.abs(n).toLocaleString('en-US', { minimumFractionDigits: dp, maximumFractionDigits: dp });
+  if (n > 0) return '+' + body;
+  if (n < 0) return '−' + body;
+  return body;
+}
+
+function dayPct(value, change) {
+  const v = num(value);
+  const c = num(change);
+  if (v == null || c == null) return null;
+  const prev = v - c;
+  if (!prev) return null;
+  return (c / prev) * 100;
+}
+
+function fmtPct(p) {
+  const n = num(p);
+  if (n == null) return '';
+  const body = Math.abs(n).toLocaleString('en-US', { minimumFractionDigits: 1, maximumFractionDigits: 1 });
+  if (n > 0) return '+' + body + '%';
+  if (n < 0) return '−' + body + '%';
+  return body + '%';
+}
+
+function tone(n) {
+  const v = num(n);
+  if (v == null || v === 0) return 'flat';
+  return v > 0 ? 'up' : 'down';
+}
+
+function escapeHtml(s) {
+  return String(s ?? '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;');
+}
+
+function showGate(msg, withRefresh) {
+  gate.hidden = false;
+  app.hidden = true;
+  gateMsg.textContent = msg;
+  gateRefresh.hidden = !withRefresh;
+  status = 'error';
+}
+
+function showApp() {
+  gate.hidden = true;
+  app.hidden = false;
+  status = 'ready';
+}
+
+function routeByCode(code) {
+  return routes.find((r) => r.code === code) || null;
+}
+
+function selectedCode() {
+  const code = decodeURIComponent((location.hash || '').replace(/^#/, ''));
+  if (!code) return null;
+  if (routeByCode(code) || curves.some((c) => c.product === code)) return code;
+  return null;
+}
+
+function visibleRoutes() {
+  const list = routes.slice();
+  const rank = { Dirty: 0, Clean: 1 };
+  return list.sort((a, b) => {
+    const seg = (rank[a.segment] ?? 2) - (rank[b.segment] ?? 2);
+    if (seg) return seg;
+    if (!!a.pinned !== !!b.pinned) return a.pinned ? -1 : 1;
+    return (a.sort_order || 0) - (b.sort_order || 0) || a.code.localeCompare(b.code);
+  });
+}
+
+function datesAsc() {
+  return [...new Set(curves.map((c) => c.assess_date))].sort();
+}
+
+function historyDates() {
+  const all = datesAsc();
+  if (!latestDate || histRange === 'All' || !RANGE_DAYS[histRange]) return all.slice().reverse();
+  const cutoff = addDays(latestDate, -RANGE_DAYS[histRange]);
+  return all.filter((d) => d >= cutoff).reverse();
+}
+
+function anchorRow(product, tenor) {
+  const rows = curves.filter((c) => c.product === product && c.tenor === tenor && c.assess_date);
+  rows.sort((a, b) => (a.assess_date < b.assess_date ? 1 : -1));
+  return rows[0] || null;
+}
+
+function alignedRow(product, tenor, date) {
+  if (alignMode === 'fixed') {
+    const anchor = anchorRow(product, tenor);
+    if (!anchor) return null;
+    return curves.find((c) => c.product === product && c.assess_date === date && c.period_type === anchor.period_type && c.period_start === anchor.period_start) || null;
+  }
+  return curves.find((c) => c.product === product && c.tenor === tenor && c.assess_date === date) || null;
+}
+
+function seriesRows(product, tenor) {
+  if (alignMode === 'fixed') {
+    const anchor = anchorRow(product, tenor);
+    if (!anchor) return [];
+    return curves
+      .filter((c) => c.product === product && c.period_type === anchor.period_type && c.period_start === anchor.period_start)
+      .sort((a, b) => (a.assess_date < b.assess_date ? -1 : 1));
+  }
+  return curves
+    .filter((c) => c.product === product && c.tenor === tenor)
+    .sort((a, b) => (a.assess_date < b.assess_date ? -1 : 1));
+}
+
+function priorRow(product, tenor, newest, daysBack) {
+  if (!newest) return null;
+  const cutoff = addDays(newest, -daysBack);
+  const rows = seriesRows(product, tenor).filter((c) => c.assess_date <= cutoff);
+  return rows.length ? rows[rows.length - 1] : null;
+}
+
+function chgText(value, change) {
+  const c = num(change);
+  if (c == null) return '';
+  if (changeMode === 'pts') {
+    const dp = Math.abs(num(value)) < 10 ? 3 : 2;
+    return fmtSigned(c, dp);
+  }
+  const pct = dayPct(value, change);
+  return pct == null ? '' : fmtPct(pct);
+}
+
+function chgHtml(value, change) {
+  const text = chgText(value, change);
+  if (!text) return '';
+  return '<div class="cell-chg ' + tone(change) + '">' + text + '</div>';
+}
+
+function valueCell(row) {
+  if (!row) return '<td></td>';
+  return '<td><div class="cell-val">' + fmtDollar(row.value) + '</div>' + chgHtml(row.value, row.change) + '</td>';
+}
+
+function deltaCell(nowRow, thenRow) {
+  if (!nowRow || !thenRow || num(nowRow.value) == null || num(thenRow.value) == null) return '<td></td>';
+  const diff = num(nowRow.value) - num(thenRow.value);
+  const pct = num(thenRow.value) ? (diff / num(thenRow.value)) * 100 : null;
+  const text = changeMode === 'pts' ? fmtSigned(diff, 2) : (pct == null ? '' : fmtPct(pct));
+  return '<td><div class="cell-chg ' + tone(diff) + '">' + text + '</div></td>';
+}
+
+function shortName(route) {
+  if (!route) return '';
+  return SHORT_NAMES[route.code] || route.name || '';
+}
+
+function classLabel(route) {
+  const raw = (route && route.vessel_class) || '';
+  const map = { VLCC: 'VLCC', Suezmax: 'Suez', Aframax: 'Afra', LR1: 'LR1', LR2: 'LR2', MR: 'MR', Handy: 'Handy' };
+  return map[raw] || (raw && raw !== 'Unknown' ? raw : '');
+}
+
+function routeCell(route) {
+  const bits = [];
+  if (route.size_kt != null) bits.push(String(route.size_kt) + ' kt');
+  const klass = classLabel(route);
+  if (klass) bits.push(klass);
+  const size = bits.length ? ' · ' + escapeHtml(bits.join(' ')) : '';
+  const mark = route.verified === false ? '<span class="unverified">unverified</span>' : '';
+  return '<td class="sticky"><div class="route-code">' + escapeHtml(route.code) + mark + '</div><div class="route-sub">' + escapeHtml(shortName(route)) + size + '</div></td>';
+}
+
+function renderHead() {
+  if (!latestDate) {
+    headMeta.textContent = 'No assessment';
+    return;
+  }
+  const stale = businessDaysSince(latestDate) > 3;
+  headMeta.innerHTML = escapeHtml(fmtDate(latestDate)) + ' · 17:15 London · <span class="fresh' + (stale ? ' stale' : '') + '">' + (stale ? 'stale' : 'current') + '</span>';
+}
+
+function routeRow(route, dates) {
+  let cells = routeCell(route);
+  if (viewMode === 'curve') {
+    cells += TENORS.map((pair) => valueCell(alignedRow(route.code, pair[1], latestDate))).join('');
+  } else {
+    const newest = dates[0] || latestDate;
+    const now = alignedRow(route.code, histTenor, newest);
+    cells += dates.map((d) => valueCell(alignedRow(route.code, histTenor, d))).join('');
+    cells += deltaCell(now, priorRow(route.code, histTenor, newest, 7));
+    cells += deltaCell(now, priorRow(route.code, histTenor, newest, 30));
+  }
+  return '<tr class="route" data-code="' + escapeHtml(route.code) + '">' + cells + '</tr>';
+}
+
+function renderTable() {
+  const list = visibleRoutes();
+  const dates = viewMode === 'history' ? historyDates() : [];
+  let head = '<th class="sticky">Route</th>';
+  if (viewMode === 'curve') head += curveHeaders();
+  else {
+    head += dates.map((d) => '<th>' + escapeHtml(fmtShort(d)) + '</th>').join('');
+    head += '<th>1W chg</th><th>1M chg</th>';
+  }
+  const groups = [];
+  list.forEach((route) => {
+    const seg = route.segment || 'Other';
+    let group = groups.find((item) => item.seg === seg);
+    if (!group) {
+      group = { seg: seg, rows: [] };
+      groups.push(group);
+    }
+    group.rows.push(route);
+  });
+  hotCol = -1;
+  hotTable = null;
+  if (!groups.length) {
+    tableScroll.innerHTML = '<section class="ffa-card"><div class="ffa-card-head"><strong>Routes</strong><span>0 routes</span></div></section>';
+    return;
+  }
+  tableScroll.innerHTML = groups.map((group) => {
+    const n = group.rows.length;
+    const body = group.rows.map((route) => routeRow(route, dates)).join('');
+    return '<section class="ffa-card"><div class="ffa-card-head">' + escapeHtml(group.seg) + '</div><div class="ffa-card-count">' + n + (n === 1 ? ' route' : ' routes') + '</div><div class="ffa-card-scroll"><table class="ffa"><thead><tr>' + head + '</tr></thead><tbody>' + body + '</tbody></table></div></section>';
+  }).join('');
+}
+
+function syncControls() {
+  document.querySelectorAll('[data-view]').forEach((btn) => btn.classList.toggle('active', btn.dataset.view === viewMode));
+  document.querySelectorAll('#chgSeg [data-chg]').forEach((btn) => btn.classList.toggle('active', btn.dataset.chg === changeMode));
+  document.querySelectorAll('#rangeSeg [data-range]').forEach((btn) => btn.classList.toggle('active', btn.dataset.range === histRange));
+  document.querySelectorAll('#alignSeg [data-align]').forEach((btn) => btn.classList.toggle('active', btn.dataset.align === alignMode));
+  histControls.hidden = viewMode !== 'history';
+  if (tenorSelect.value !== histTenor) tenorSelect.value = histTenor;
+}
+
+function cssColor(name, fallback) {
+  const v = getComputedStyle(document.documentElement).getPropertyValue(name).trim();
+  return v || fallback;
+}
+
+function destroyCharts() {
+  if (curveObserver) curveObserver.disconnect();
+  if (histObserver) histObserver.disconnect();
+  curveObserver = null;
+  histObserver = null;
+  if (curveChart) curveChart.remove();
+  if (histChart) histChart.remove();
+  curveChart = null;
+  histChart = null;
+}
+
+function makeChart(el) {
+  const colors = {
+    bg: cssColor('--surface', '#141714'),
+    text: cssColor('--text-muted', '#949a94'),
+    grid: cssColor('--border', '#252825'),
+    border: cssColor('--border', '#252825')
+  };
+  return LightweightCharts.createChart(el, {
+    width: el.clientWidth || 320,
+    height: 240,
+    layout: {
+      background: { type: 'solid', color: colors.bg },
+      textColor: colors.text,
+      fontFamily: 'Consolas, Courier New, monospace'
+    },
+    grid: { vertLines: { color: colors.grid }, horzLines: { color: colors.grid } },
+    rightPriceScale: { borderColor: colors.border },
+    leftPriceScale: { visible: false, borderColor: colors.border },
+    timeScale: { borderColor: colors.border },
+    crosshair: { mode: (LightweightCharts.CrosshairMode && LightweightCharts.CrosshairMode.Normal) || 0 }
+  });
+}
+
+function watchChart(chart, el, slot) {
+  const obs = new ResizeObserver(() => {
+    if (chart) chart.applyOptions({ width: el.clientWidth || 320 });
+  });
+  obs.observe(el);
+  if (slot === 'curve') curveObserver = obs;
+  else histObserver = obs;
+}
+
+function dedupeSeries(rows, timeKey) {
+  const map = new Map();
+  rows.forEach((row) => {
+    const time = row[timeKey];
+    const value = num(row.value);
+    if (!time || value == null) return;
+    map.set(String(time).slice(0, 10), value);
+  });
+  return [...map.entries()].sort((a, b) => (a[0] < b[0] ? -1 : 1)).map(([time, value]) => ({ time, value }));
+}
+
+function drawCurve(code) {
+  const el = document.getElementById('curveChart');
+  if (!el || !window.LightweightCharts || !latestDate) return;
+  const dates = datesAsc();
+  const prev = [...dates].reverse().find((d) => d < latestDate) || null;
+  const target = addDays(latestDate, -7);
+  let week = null;
+  let best = Infinity;
+  dates.forEach((d) => {
+    if (d === latestDate) return;
+    const dist = Math.abs((new Date(d + 'T00:00:00Z') - new Date(target + 'T00:00:00Z')) / 86400000);
+    if (dist < best) { best = dist; week = d; }
+  });
+  const sets = [
+    week && week !== prev ? { date: week, color: cssColor('--text-muted', '#949a94'), style: 0 } : null,
+    prev ? { date: prev, color: cssColor('--text-dim', '#b8beb8'), style: (LightweightCharts.LineStyle && LightweightCharts.LineStyle.Dashed) || 2 } : null,
+    { date: latestDate, color: cssColor('--accent', '#a8b8a8'), style: 0 }
+  ].filter(Boolean);
+  try {
+    curveChart = makeChart(el);
+    let any = false;
+    sets.forEach((set) => {
+      const data = dedupeSeries(curves.filter((c) => c.product === code && c.assess_date === set.date), 'period_start');
+      if (!data.length) return;
+      any = true;
+      const series = curveChart.addLineSeries({
+        color: set.color,
+        lineWidth: 2,
+        lineStyle: set.style,
+        priceLineVisible: false,
+        lastValueVisible: false
+      });
+      series.setData(data);
+    });
+    if (!any) {
+      curveChart.remove();
+      curveChart = null;
+      el.innerHTML = '<div class="chart-empty">No curve</div>';
+      return;
+    }
+    curveChart.timeScale().fitContent();
+    watchChart(curveChart, el, 'curve');
+  } catch (_) {
+    el.innerHTML = '<div class="chart-empty">No curve</div>';
+  }
+}
+
+function drawHistory(histRows, spotRows) {
+  const el = document.getElementById('histChart');
+  if (!el || !window.LightweightCharts) return;
+  const ffa = dedupeSeries(histRows, 'assess_date');
+  const spot = dedupeSeries(spotRows || [], 'print_date');
+  if (!ffa.length) {
+    el.innerHTML = '<div class="chart-empty">No history</div>';
+    return;
+  }
+  try {
+    histChart = makeChart(el);
+    const accent = cssColor('--accent', '#a8b8a8');
+    const spotColor = cssColor('--amber', '#b89858');
+    if (spot.length) histChart.priceScale('left').applyOptions({ visible: true });
+    const ffaSeries = histChart.addLineSeries({
+      color: accent,
+      lineWidth: 2,
+      priceScaleId: spot.length ? 'left' : 'right',
+      priceLineVisible: false,
+      lastValueVisible: false
+    });
+    ffaSeries.setData(ffa);
+    if (spot.length) {
+      const spotSeries = histChart.addLineSeries({
+        color: spotColor,
+        lineWidth: 2,
+        priceScaleId: 'right',
+        priceLineVisible: false,
+        lastValueVisible: false
+      });
+      spotSeries.setData(spot);
+    }
+    histChart.timeScale().fitContent();
+    watchChart(histChart, el, 'hist');
+    const legend = document.getElementById('histLegend');
+    if (legend) {
+      legend.innerHTML = '<span><i style="background:' + accent + '"></i>$/t</span>' +
+        (spot.length ? '<span><i style="background:' + spotColor + '"></i>Spot $/d</span>' : '');
+    }
+  } catch (_) {
+    el.innerHTML = '<div class="chart-empty">No history</div>';
+  }
+}
+
+function detailTableHtml(code) {
+  const dates = datesAsc().slice().reverse();
+  const head = '<th>Tenor</th>' + dates.map((d) => '<th>' + escapeHtml(fmtShort(d)) + '</th>').join('');
+  const body = TENORS.map((pair) => {
+    const cells = dates.map((d) => {
+      const row = curves.find((c) => c.product === code && c.tenor === pair[1] && c.assess_date === d);
+      if (!row) return '<td></td>';
+      return '<td>' + fmtDollar(row.value) + '</td>';
+    }).join('');
+    return '<tr><td>' + pair[0] + '</td>' + cells + '</tr>';
+  }).join('');
+  return '<div class="detail-table-scroll"><table class="mini"><thead><tr>' + head + '</tr></thead><tbody>' + body + '</tbody></table></div>';
+}
+
+function wsLine(code) {
+  const rows = wsByProduct[code] || [];
+  const balmo = rows.find((r) => r.tenor === 'BALMO');
+  const cur = rows.find((r) => r.tenor === 'CURMON');
+  if (!balmo && !cur) return '';
+  const bit = (label, row) => {
+    if (!row) return '';
+    const c = num(row.change);
+    const klass = tone(c);
+    const tri = c > 0 ? '▲ ' : c < 0 ? '▼ ' : '';
+    const chg = c == null ? '' : ' <span class="' + klass + '">' + tri + fmtSigned(c, 1) + '</span>';
+    return label + ' ' + fmtWs(row.value) + chg;
+  };
+  return '<p class="ws-line">WS &nbsp; ' + [bit('BALMO', balmo), bit('CURMON', cur)].filter(Boolean).join(' &nbsp; · &nbsp; ') + '</p>';
+}
+
+function detailHtml(code) {
+  const route = routeByCode(code) || { code: code, name: code, vessel_class: '', size_kt: null, verified: false };
+  const size = route.size_kt == null ? '' : route.size_kt + ' kt';
+  const bits = [classLabel(route), size].filter(Boolean).join(' · ');
+  const tiles = TILE_TENORS.map((pair) => {
+    const row = curves.find((c) => c.product === code && c.tenor === pair[1] && c.assess_date === latestDate);
+    return '<div class="tile"><div class="tile-label">' + pair[0] + '</div><div class="tile-val">' + (row ? fmtDollar(row.value) : '—') + '</div>' + (row ? chgHtml(row.value, row.change) : '') + '</div>';
+  }).join('');
+  const spot = spotByProduct[code];
+  const spotTile = spot
+    ? '<div class="tile"><div class="tile-label">Spot TCE $/d</div><div class="tile-val">' + fmtSpot(spot.value) + '</div><div class="cell-chg flat">' + escapeHtml(fmtDate(spot.print_date)) + '</div></div>'
+    : '';
+  const tenorBtns = TENORS.map((pair) => '<button type="button" data-chart-tenor="' + pair[1] + '"' + (pair[1] === chartTenor ? ' class="active"' : '') + '>' + pair[0] + '</button>').join('');
+  return '<div class="detail-inner">' +
+    '<button type="button" class="back-btn" data-back>Back</button>' +
+    '<div class="detail-top"><div class="detail-name">' + escapeHtml(route.code) + '</div>' +
+    '<button type="button" class="close-x" data-back aria-label="Close">×</button></div>' +
+    '<p class="detail-sub">' + escapeHtml(shortName(route)) + (bits ? ' · ' + escapeHtml(bits) : '') + '</p>' +
+    '<div class="tiles">' + tiles + spotTile + '</div>' +
+    wsLine(code) +
+    '<div class="card"><div class="card-head"><div class="card-title">Tenor × date</div><button type="button" class="text-btn" id="csvBtn">CSV</button></div>' + detailTableHtml(code) + '</div>' +
+    '<div class="card"><div class="card-title">Forward curve</div><div class="hist-chart" id="curveChart"></div>' +
+    '<div class="legend"><span><i style="background:var(--accent)"></i>Latest</span><span><i style="background:var(--text-dim)"></i>Previous</span><span><i style="background:var(--text-muted)"></i>~1 week</span></div></div>' +
+    '<div class="card"><div class="card-head"><div class="card-title">History</div>' +
+    '<div class="seg" id="detailAlign"><button type="button" data-align="rolling"' + (alignMode === 'rolling' ? ' class="active"' : '') + '>Rolling tenor</button><button type="button" data-align="fixed"' + (alignMode === 'fixed' ? ' class="active"' : '') + '>Fixed contract</button></div></div>' +
+    '<div class="seg" id="detailTenor">' + tenorBtns + '</div>' +
+    '<div class="hist-chart" id="histChart" style="margin-top:0.75rem"></div><div class="legend" id="histLegend"></div></div>' +
+    '</div>';
+}
+
+function localHistory(code, tenor) {
+  if (alignMode === 'fixed') return seriesRows(code, tenor);
+  return curves.filter((c) => c.product === code && c.tenor === tenor).sort((a, b) => (a.assess_date < b.assess_date ? -1 : 1));
+}
+
+async function loadHistory(code, tenor) {
+  if (previewSample || !sb) return localHistory(code, tenor);
+  const anchor = alignMode === 'fixed' ? anchorRow(code, tenor) : null;
+  const args = {
+    p_product: code,
+    p_key: anchor ? anchor.period_start : tenor,
+    p_unit: '$/t',
+    p_period_type: anchor ? anchor.period_type : null,
+    p_from: '2020-01-01',
+    p_to: '2030-01-01'
+  };
+  const { data, error } = await sb.rpc('ffa_history', args);
+  if (error) throw error;
+  return data || [];
+}
+
+async function loadSpotSeries(route) {
+  if (!route || !route.spot_code) return [];
+  if (previewSample || !sb) return (route.spot_history || []).slice();
+  const pageSize = 1000;
+  const rows = [];
+  for (let from = 0; from < 20000; from += pageSize) {
+    const { data, error } = await sb.from('market_prints')
+      .select('print_date,value')
+      .eq('code', route.spot_code)
+      .order('print_date', { ascending: true })
+      .range(from, from + pageSize - 1);
+    if (error) throw error;
+    rows.push(...(data || []).map((row) => ({ print_date: row.print_date, value: num(row.value) })));
+    if (!data || data.length < pageSize) break;
+  }
+  return rows;
+}
+
+async function renderDetail() {
+  const token = ++detailToken;
+  destroyCharts();
+  const code = selectedCode();
+  app.classList.toggle('has-route', !!code);
+  if (!code) {
+    detailPane.innerHTML = '';
+    return;
+  }
+  detailPane.innerHTML = detailHtml(code);
+  try {
+    const route = routeByCode(code);
+    const [hist, spotSeries] = await Promise.all([
+      loadHistory(code, chartTenor),
+      loadSpotSeries(route)
+    ]);
+    if (token !== detailToken) return;
+    drawCurve(code);
+    drawHistory(hist, spotSeries);
+  } catch (err) {
+    if (token !== detailToken) return;
+    const el = document.getElementById('histChart');
+    if (el) el.innerHTML = '<div class="chart-empty">' + escapeHtml(err && err.message ? err.message : 'Could not load history') + '</div>';
+  }
+}
+
+function render() {
+  renderHead();
+  syncControls();
+  renderTable();
+  renderDetail();
+}
+
+function openCode(code) {
+  if (!code) return;
+  if (location.hash === '#' + code) renderDetail();
+  else location.hash = code;
+}
+
+function csvFor(code) {
+  const dates = datesAsc().slice().reverse();
+  const lines = [['tenor', ...dates].map(csvEscape).join(',')];
+  TENORS.forEach((pair) => {
+    const vals = dates.map((d) => {
+      const row = curves.find((c) => c.product === code && c.tenor === pair[1] && c.assess_date === d);
+      return row ? fmtPlain(row.value) : '';
+    });
+    lines.push([pair[0], ...vals].map(csvEscape).join(','));
+  });
+  return lines.join('\n');
+}
+
+function csvEscape(value) {
+  const text = String(value ?? '');
+  if (/[",\n]/.test(text)) return '"' + text.replace(/"/g, '""') + '"';
+  return text;
+}
+
+function downloadCsv(code) {
+  const blob = new Blob(['\uFEFF' + csvFor(code)], { type: 'text/csv;charset=utf-8' });
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = 'ffa_' + code + '_' + (latestDate || 'date') + '.csv';
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+}
+
+function periodMeta(assessIso, tenor) {
+  const [y, m] = assessIso.split('-').map(Number);
+  const months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+  const stamp = (year, monthIndex) => year + '-' + String(monthIndex + 1).padStart(2, '0') + '-01';
+  const yy = (year) => String(year).slice(2);
+  if (tenor === 'BALMO' || tenor === 'CURMON') {
+    return { period_type: tenor === 'CURMON' ? 'curmon' : 'balmo', period_start: stamp(y, m - 1), period_label: months[m - 1] + ' ' + yy(y) };
+  }
+  if (tenor === 'CURQ') {
+    const q = Math.floor((m - 1) / 3);
+    return { period_type: 'quarter', period_start: stamp(y, q * 3), period_label: 'Q' + (q + 1) + ' ' + yy(y) };
+  }
+  const monthStep = /^\+(\d+)_M$/.exec(tenor);
+  if (monthStep) {
+    const d = new Date(Date.UTC(y, m - 1 + Number(monthStep[1]), 1));
+    return { period_type: 'month', period_start: stamp(d.getUTCFullYear(), d.getUTCMonth()), period_label: months[d.getUTCMonth()] + ' ' + yy(d.getUTCFullYear()) };
+  }
+  const quarterStep = /^\+(\d+)Q$/.exec(tenor);
+  if (quarterStep) {
+    const q = Math.floor((m - 1) / 3) + Number(quarterStep[1]);
+    const year = y + Math.floor(q / 4);
+    const monthIndex = (q % 4) * 3;
+    return { period_type: 'quarter', period_start: stamp(year, monthIndex), period_label: 'Q' + ((q % 4) + 1) + ' ' + yy(year) };
+  }
+  const calStep = /^\+(\d+)CAL$/.exec(tenor);
+  if (calStep) {
+    const year = y + Number(calStep[1]);
+    return { period_type: 'cal', period_start: year + '-01-01', period_label: 'Cal ' + yy(year) };
+  }
+  return { period_type: 'month', period_start: assessIso, period_label: tenor };
+}
+
+function tenorHeading(tenor) {
+  const row = curves.find((c) => c.tenor === tenor && c.assess_date === latestDate && c.period_label);
+  if (row && row.period_label) return row.period_label;
+  return latestDate ? periodMeta(latestDate, tenor).period_label : tenor;
+}
+
+function curveHeaders() {
+  const labels = TENORS.map((pair) => tenorHeading(pair[1]));
+  const counts = {};
+  labels.forEach((label) => { counts[label] = (counts[label] || 0) + 1; });
+  return TENORS.map((pair, i) => {
+    const label = labels[i];
+    if (counts[label] > 1) {
+      return '<th><div>' + escapeHtml(label) + '</div><div class="th-sub">' + escapeHtml(pair[0]) + '</div></th>';
+    }
+    return '<th>' + escapeHtml(label) + '</th>';
+  }).join('');
+}
+
+function monthStart(iso, add) {
+  const [y, m] = iso.split('-').map(Number);
+  const d = new Date(Date.UTC(y, m - 1 + add, 1));
+  return d.toISOString().slice(0, 10);
+}
+
+function buildPreview() {
+  const routeRows = [
+    ['TD3', 'Middle East Gulf to China', 'Dirty', 'VLCC', 270, 10, false, true, 'TD3C'],
+    ['TD7', 'North Sea to UK-Continent', 'Dirty', 'Aframax', 80, 20, false, true, null],
+    ['TD8', 'Kuwait to Singapore', 'Dirty', 'Aframax', 80, 30, false, true, null],
+    ['TD15', 'West Africa to China', 'Dirty', 'VLCC', 260, 40, false, true, null],
+    ['TD19', 'Cross Mediterranean', 'Dirty', 'Aframax', 80, 50, true, true, null],
+    ['TD20', 'West Africa to UK-Continent', 'Dirty', 'Suezmax', 130, 60, true, true, 'TD20'],
+    ['TD22', 'US Gulf to China', 'Dirty', 'VLCC', 270, 70, false, true, null],
+    ['TD25', 'US Gulf to ARA', 'Dirty', 'Aframax', 70, 1, true, true, 'TD25'],
+    ['TD25x', 'TD25x', 'Dirty', 'Unknown', null, 90, false, false, null],
+    ['TD28', 'West Coast Canada to China', 'Dirty', 'Aframax', 80, 100, false, true, null],
+    ['TC2', 'UK-Continent to US Atlantic Coast', 'Clean', 'MR', 37, 10, true, true, 'TC2'],
+    ['TC5', 'Middle East Gulf to Japan', 'Clean', 'LR1', 55, 20, true, true, 'TC5'],
+    ['TC6', 'Algeria to European Mediterranean', 'Clean', 'Handy', 30, 30, false, true, null],
+    ['TC7', 'Singapore to East Coast Australia', 'Clean', 'MR', 35, 40, false, true, null],
+    ['TC11', 'South Korea to Singapore', 'Clean', 'MR', 40, 50, false, true, null],
+    ['TC12', 'West Coast India to Japan', 'Clean', 'MR', 35, 60, false, true, null],
+    ['TC14', 'US Gulf to UK-Continent', 'Clean', 'MR', 38, 70, true, true, 'TC14'],
+    ['TC15', 'Mediterranean to Far East', 'Clean', 'LR2', 80, 80, false, true, null],
+    ['TC17', 'Middle East Gulf to East Africa', 'Clean', 'MR', 35, 90, true, true, 'TC17'],
+    ['TC18', 'US Gulf to Brazil', 'Clean', 'MR', 38, 100, true, true, null],
+    ['TC20', 'Middle East Gulf to UK-Continent', 'Clean', 'LR2', 90, 110, false, true, null],
+    ['TC23', 'ARA to UK-Continent', 'Clean', 'Handy', 30, 120, false, true, null]
+  ].map((row) => ({
+    code: row[0], name: row[1], segment: row[2], vessel_class: row[3], size_kt: row[4],
+    sort_order: row[5], pinned: row[6], verified: row[7], spot_code: row[8]
+  }));
+  routeRows.forEach((route) => {
+    if (route.code !== 'TD3') return;
+    route.spot = { value: 32100, print_date: '2026-12-10' };
+    route.spot_history = [
+      { print_date: '2026-11-13', value: 28000 },
+      { print_date: '2026-11-27', value: 30500 },
+      { print_date: '2026-12-10', value: 32100 }
+    ];
+  });
+  const dates = ['2026-11-06', '2026-11-13', '2026-11-20', '2026-11-27', '2026-12-04', '2026-12-11'];
+  const curveRows = [];
+  routeRows.forEach((route, ri) => {
+    const base = 8 + (ri % 9) * 4.25;
+    TENORS.forEach((pair, ti) => {
+      dates.forEach((date, di) => {
+        const value = Math.round((base + ti * 1.15 + di * 0.17) * 1000) / 1000;
+        const change = Math.round(((di % 2 === 0 ? 1 : -1) * (0.15 + ti * 0.05)) * 1000) / 1000;
+        const period = periodMeta(date, pair[1]);
+        curveRows.push({
+          assess_date: date,
+          product: route.code,
+          unit: '$/t',
+          period_type: period.period_type,
+          period_start: period.period_start,
+          period_label: period.period_label,
+          tenor: pair[1],
+          value: value,
+          change: change
+        });
+      });
+    });
+  });
+  const ws = {
+    TC5: [
+      { tenor: 'BALMO', value: 12.5, change: 0.4 },
+      { tenor: 'CURMON', value: 11.2, change: -0.3 }
+    ]
+  };
+  const latest = dates[dates.length - 1];
+  const moverRows = curveRows
+    .filter((row) => row.assess_date === latest)
+    .map((row) => ({ product: row.product, tenor: row.tenor, value: row.value, change: row.change, pct: dayPct(row.value, row.change) }))
+    .sort((a, b) => Math.abs(b.pct || 0) - Math.abs(a.pct || 0))
+    .slice(0, 5);
+  return { routeRows: routeRows, curveRows: curveRows, moverRows: moverRows, ws: ws, latest: latest };
+}
+
+function ingest(routeRows, curveRows, moverRows, wsMap, spotRows, latest) {
+  routes = routeRows.map((row) => ({
+    code: row.code,
+    name: row.name,
+    segment: row.segment,
+    vessel_class: row.vessel_class,
+    size_kt: num(row.size_kt),
+    sort_order: Number(row.sort_order) || 0,
+    pinned: !!row.pinned,
+    verified: row.verified !== false,
+    spot_code: row.spot_code || null,
+    spot_history: row.spot_history || null
+  }));
+  const known = new Set(routes.map((r) => r.code));
+  curves = curveRows.map((row) => ({
+    assess_date: row.assess_date,
+    product: row.product,
+    unit: row.unit,
+    period_type: row.period_type,
+    period_start: row.period_start,
+    period_label: row.period_label,
+    tenor: row.tenor,
+    value: num(row.value),
+    change: num(row.change)
+  }));
+  [...new Set(curves.map((c) => c.product))].forEach((code) => {
+    if (known.has(code)) return;
+    routes.push({
+      code: code,
+      name: code,
+      segment: code.startsWith('TC') ? 'Clean' : 'Dirty',
+      vessel_class: '',
+      size_kt: null,
+      sort_order: 9999,
+      pinned: false,
+      verified: false,
+      spot_code: null
+    });
+  });
+  movers = (moverRows || []).map((row) => ({ product: row.product, tenor: row.tenor, value: num(row.value), change: num(row.change), pct: num(row.pct) }));
+  wsByProduct = wsMap || {};
+  spotByProduct = {};
+  (spotRows || []).forEach((row) => {
+    spotByProduct[row.product] = { value: num(row.value), print_date: row.print_date, spot_code: row.spot_code, unit: row.unit };
+  });
+  routeRows.forEach((row) => {
+    if (row.spot) spotByProduct[row.code] = row.spot;
+  });
+  latestDate = latest || datesAsc().slice(-1)[0] || null;
+  showApp();
+  render();
+}
+
+async function fetchCurves(since) {
+  const pageSize = 1000;
+  const rows = [];
+  for (let from = 0; from < 200000; from += pageSize) {
+    const { data, error } = await sb.from('fwd_curves')
+      .select('assess_date,product,unit,period_type,period_start,period_label,tenor,value,change')
+      .eq('kind', 'wet_ffa')
+      .eq('unit', '$/t')
+      .gte('assess_date', since)
+      .order('assess_date', { ascending: true })
+      .range(from, from + pageSize - 1);
+    if (error) throw error;
+    rows.push(...(data || []));
+    if (!data || data.length < pageSize) break;
+  }
+  return rows;
+}
+
+async function load() {
+  const gen = ++loadGen;
+  if (status !== 'ready') showGate('Loading…', false);
+  try {
+    if (isLocalPreview()) {
+      previewSample = true;
+      const sample = buildPreview();
+      if (gen !== loadGen) return;
+      ingest(sample.routeRows, sample.curveRows, sample.moverRows, sample.ws, [], sample.latest);
+      return;
+    }
+    previewSample = false;
+    if (!sb) {
+      previewSample = true;
+      const sample = buildPreview();
+      if (gen !== loadGen) return;
+      ingest(sample.routeRows, sample.curveRows, sample.moverRows, sample.ws, [], sample.latest);
+      return;
+    }
+    const { data: { session } } = await sb.auth.getSession();
+    if (gen !== loadGen) return;
+    if (!session) {
+      previewSample = true;
+      const sample = buildPreview();
+      if (gen !== loadGen) return;
+      ingest(sample.routeRows, sample.curveRows, sample.moverRows, sample.ws, [], sample.latest);
+      return;
+    }
+    const [routesRes, latestRes] = await Promise.all([
+      sb.from('ffa_routes').select('code,name,segment,vessel_class,size_kt,sort_order,pinned,verified,spot_code').order('sort_order'),
+      sb.from('fwd_curves').select('assess_date').eq('kind', 'wet_ffa').eq('unit', '$/t').order('assess_date', { ascending: false }).limit(1)
+    ]);
+    if (gen !== loadGen) return;
+    if (routesRes.error) throw routesRes.error;
+    if (latestRes.error) throw latestRes.error;
+    const latest = latestRes.data && latestRes.data[0] ? latestRes.data[0].assess_date : null;
+    if (!latest) {
+      ingest(routesRes.data || [], [], [], {}, [], null);
+      return;
+    }
+    const since = addDays(latest, -120);
+    const [curveRows, moverRes, wsRes, spotRes] = await Promise.all([
+      fetchCurves(since),
+      sb.rpc('ffa_top_movers', { p_date: latest, p_n: 5, p_unit: '$/t' }),
+      sb.from('fwd_curves_latest').select('product,tenor,value,change,unit').eq('unit', 'WS'),
+      sb.from('ffa_spot_latest').select('product,spot_code,print_date,value,unit')
+    ]);
+    if (gen !== loadGen) return;
+    if (moverRes.error) throw moverRes.error;
+    const wsMap = {};
+    if (!wsRes.error) {
+      (wsRes.data || []).forEach((row) => {
+        if (!wsMap[row.product]) wsMap[row.product] = [];
+        wsMap[row.product].push({ tenor: row.tenor, value: num(row.value), change: num(row.change) });
+      });
+    }
+    ingest(routesRes.data || [], curveRows, moverRes.data || [], wsMap, spotRes.error ? [] : (spotRes.data || []), latest);
+  } catch (err) {
+    if (gen !== loadGen) return;
+    previewSample = true;
+    const sample = buildPreview();
+    ingest(sample.routeRows, sample.curveRows, sample.moverRows, sample.ws, [], sample.latest);
+  }
+}
+
+function receiveUiState(data) {
+  if (!data || data.type !== 'arctium-ui') return;
+  document.documentElement.setAttribute('data-ui-theme', data.theme === 'light' ? 'light' : 'dark');
+  if (status === 'ready') renderDetail();
+}
+
+try {
+  const parentTheme = window.parent.document.documentElement.getAttribute('data-ui-theme');
+  if (parentTheme === 'light' || parentTheme === 'dark') {
+    document.documentElement.setAttribute('data-ui-theme', parentTheme);
+  }
+} catch (_) {}
+
+TENORS.forEach((pair) => {
+  const opt = document.createElement('option');
+  opt.value = pair[1];
+  opt.textContent = pair[0];
+  tenorSelect.appendChild(opt);
+});
+tenorSelect.value = histTenor;
+
+window.addEventListener('message', (e) => receiveUiState(e.data));
+window.addEventListener('hashchange', () => {
+  if (status !== 'ready') return;
+  renderDetail();
+});
+gateRefresh.addEventListener('click', () => load());
+document.getElementById('viewSeg').addEventListener('click', (e) => {
+  const btn = e.target.closest('[data-view]');
+  if (!btn) return;
+  viewMode = btn.dataset.view;
+  render();
+});
+document.getElementById('chgSeg').addEventListener('click', (e) => {
+  const btn = e.target.closest('[data-chg]');
+  if (!btn) return;
+  changeMode = btn.dataset.chg;
+  render();
+});
+document.getElementById('rangeSeg').addEventListener('click', (e) => {
+  const btn = e.target.closest('[data-range]');
+  if (!btn) return;
+  histRange = btn.dataset.range;
+  render();
+});
+document.getElementById('alignSeg').addEventListener('click', (e) => {
+  const btn = e.target.closest('[data-align]');
+  if (!btn) return;
+  alignMode = btn.dataset.align;
+  render();
+});
+tenorSelect.addEventListener('change', () => {
+  histTenor = tenorSelect.value;
+  renderTable();
+});
+let hotCol = -1;
+let hotTable = null;
+function paintCol(index, table) {
+  if (index === hotCol && table === hotTable) return;
+  tableScroll.querySelectorAll('.col-hot').forEach((el) => el.classList.remove('col-hot'));
+  hotCol = index;
+  hotTable = table || null;
+  if (!table || index < 0) return;
+  table.querySelectorAll('tr').forEach((tr) => {
+    const cell = tr.children[index];
+    if (cell) cell.classList.add('col-hot');
+  });
+}
+tableScroll.addEventListener('mouseover', (e) => {
+  const cell = e.target.closest('td, th');
+  const table = cell && cell.closest('table.ffa');
+  if (!cell || !table) {
+    paintCol(-1, null);
+    return;
+  }
+  paintCol(cell.cellIndex, table);
+});
+tableScroll.addEventListener('mouseleave', () => paintCol(-1, null));
+tableScroll.addEventListener('click', (e) => {
+  const row = e.target.closest('tr.route');
+  if (!row || app.classList.contains('has-route')) return;
+  openCode(row.getAttribute('data-code'));
+  e.stopPropagation();
+});
+app.addEventListener('click', (e) => {
+  if (!app.classList.contains('has-route')) return;
+  if (e.composedPath().includes(detailPane)) return;
+  location.hash = '';
+});
+detailPane.addEventListener('click', (e) => {
+  if (e.target.closest('[data-back]')) {
+    location.hash = '';
+    return;
+  }
+  if (e.target.closest('#csvBtn')) {
+    const code = selectedCode();
+    if (code) downloadCsv(code);
+    return;
+  }
+  const align = e.target.closest('#detailAlign [data-align]');
+  if (align) {
+    alignMode = align.dataset.align;
+    render();
+    return;
+  }
+  const tenor = e.target.closest('[data-chart-tenor]');
+  if (tenor) {
+    chartTenor = tenor.getAttribute('data-chart-tenor');
+    renderDetail();
+  }
+});
+
+if (window.parent !== window) {
+  window.parent.postMessage({ type: 'arctium-ffa-ready' }, '*');
+}
+load();
+</script>
+</body>
+</html>

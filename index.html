@@ -1796,6 +1796,136 @@
     border-color: var(--text-dim);
   }
 
+  .db-widget--tc .db-widget-head .tc-rates-meta,
+  .db-widget--ffa .db-widget-head .tc-rates-meta {
+    font-size: 10px;
+    letter-spacing: 0.06em;
+    color: var(--text-muted);
+    text-transform: none;
+  }
+
+  .db-widget--tc .tc-rates {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 12px;
+    font-family: 'Consolas', 'Courier New', monospace;
+  }
+
+  .db-widget--tc .tc-rates th {
+    text-align: right;
+    font-weight: 600;
+    font-size: 10px;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    color: var(--text-dim);
+    padding: 0 0 6px;
+    border-bottom: 1px solid var(--border);
+  }
+
+  .db-widget--tc .tc-rates th:first-child,
+  .db-widget--tc .tc-rates td:first-child {
+    text-align: left;
+    color: var(--text-muted);
+    padding-right: 10px;
+  }
+
+  .db-widget--tc .tc-rates td {
+    padding: 5px 0 5px 8px;
+    border-bottom: 1px solid var(--border);
+    text-align: right;
+    color: var(--text);
+    font-weight: 600;
+    white-space: nowrap;
+    font-variant-numeric: tabular-nums;
+  }
+
+  .db-widget--tc .tc-rates tbody tr:last-child td {
+    border-bottom: none;
+  }
+
+  .db-widget--tc .tc-rates td.tc-up { color: var(--teal); }
+  .db-widget--tc .tc-rates td.tc-down { color: var(--red); }
+
+  .db-widget--tc .tc-rates-err {
+    font-size: 11px;
+    color: var(--red);
+    margin: 10px 0 0;
+    line-height: 1.35;
+  }
+
+  .db-widget--ffa .ffa-mini {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 11px;
+    font-family: 'Consolas', 'Courier New', monospace;
+  }
+
+  .db-widget--ffa .ffa-mini th {
+    text-align: right;
+    font-weight: 600;
+    font-size: 10px;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+    color: var(--text-dim);
+    padding: 0 0 6px 6px;
+    border-bottom: 1px solid var(--border);
+    vertical-align: bottom;
+  }
+
+  .db-widget--ffa .ffa-mini th:first-child,
+  .db-widget--ffa .ffa-mini td:first-child {
+    text-align: left;
+    padding-left: 0;
+    padding-right: 8px;
+  }
+
+  .db-widget--ffa .ffa-mini .th-sub {
+    display: block;
+    margin-top: 1px;
+    font-weight: 400;
+    letter-spacing: 0.04em;
+    color: var(--text-muted);
+  }
+
+  .db-widget--ffa .ffa-mini td {
+    padding: 5px 0 5px 6px;
+    border-bottom: 1px solid var(--border);
+    text-align: right;
+    vertical-align: top;
+    white-space: nowrap;
+  }
+
+  .db-widget--ffa .ffa-mini tbody tr:last-child td {
+    border-bottom: none;
+  }
+
+  .db-widget--ffa .ffa-code {
+    color: var(--text);
+    font-weight: 600;
+  }
+
+  .db-widget--ffa .ffa-name {
+    color: var(--text-muted);
+    font-size: 10px;
+    font-weight: 400;
+  }
+
+  .db-widget--ffa .ffa-val {
+    color: var(--text);
+    font-weight: 600;
+    font-variant-numeric: tabular-nums;
+  }
+
+  .db-widget--ffa .ffa-chg {
+    font-size: 10px;
+    font-weight: 400;
+    font-variant-numeric: tabular-nums;
+  }
+
+  .db-widget--ffa .ffa-chg.up { color: var(--teal); }
+  .db-widget--ffa .ffa-chg.down { color: var(--red); }
+  .db-widget--ffa .ffa-chg.flat { color: var(--text-muted); }
+
   .db-widget--e1-quotes .db-widget-body,
   .db-widget--e2-unresolved .db-widget-body {
     padding-top: 1%;
@@ -4380,6 +4510,7 @@
 <div class="tab-nav">
   <button class="tab-btn active" data-tab="tab-dashboard" onclick="switchTab('tab-dashboard')">Dashboard</button>
   <button class="tab-btn" data-tab="tab-watchlist" onclick="switchTab('tab-watchlist')">Watchlist</button>
+  <button class="tab-btn" data-tab="tab-ffa" onclick="switchTab('tab-ffa')">FFA</button>
   <div class="tab-more" id="tabEstimateWrap">
     <button type="button" class="tab-btn tab-more-trigger" data-tab="tab-estimate" aria-haspopup="true" aria-expanded="false" id="tabEstimateTrigger">
       Estimate
@@ -4461,6 +4592,35 @@
           <p class="e1q-err" id="e1qErr" hidden role="alert"></p>
         </div>
       </article>
+      <article class="db-widget db-widget--dash-slot db-widget--ffa">
+        <div class="db-widget-head">FFA <span class="tc-rates-meta" id="dashFfaMeta">$/t</span></div>
+        <div class="db-widget-body">
+          <table class="ffa-mini" aria-label="FFA rates">
+            <thead>
+              <tr id="dashFfaHead"></tr>
+            </thead>
+            <tbody id="dashFfaTbody"></tbody>
+          </table>
+        </div>
+      </article>
+      <article class="db-widget db-widget--dash-slot db-widget--tc">
+        <div class="db-widget-head">Timecharter <span class="tc-rates-meta" id="dashTcMeta">$/day</span></div>
+        <div class="db-widget-body">
+          <table class="tc-rates" aria-label="Timecharter rates by vessel size">
+            <thead>
+              <tr>
+                <th scope="col">Size</th>
+                <th scope="col">1Y</th>
+                <th scope="col">2Y</th>
+                <th scope="col">3Y</th>
+                <th scope="col">5Y</th>
+              </tr>
+            </thead>
+            <tbody id="dashTcTbody"></tbody>
+          </table>
+          <p class="tc-rates-err" id="dashTcErr" hidden role="alert"></p>
+        </div>
+      </article>
       <article class="db-widget db-widget--dash-slot db-widget--e2-unresolved">
         <div class="db-widget-head">Issues</div>
         <div class="db-widget-body">
@@ -4478,14 +4638,6 @@
           </div>
           <p class="e2q-err" id="dashE2UnresolvedErr" hidden role="alert"></p>
         </div>
-      </article>
-      <article class="db-widget db-widget--dash-slot">
-        <div class="db-widget-head">Element 3</div>
-        <div class="db-widget-body">—</div>
-      </article>
-      <article class="db-widget db-widget--dash-slot">
-        <div class="db-widget-head">Element 4</div>
-        <div class="db-widget-body">—</div>
       </article>
       <article class="db-widget db-widget--saved-list">
         <div class="db-widget-head">Saved</div>
@@ -4749,6 +4901,10 @@
 
 <div class="tab-panel" id="tab-voyage-actual">
   <iframe id="voyageActualFrame" data-src="voyage-actual.html" title="Voyage Actual"></iframe>
+</div>
+
+<div class="tab-panel" id="tab-ffa">
+  <iframe id="ffaFrame" data-src="ffa.html" title="FFA"></iframe>
 </div>
 
 <div id="livePosDetailOverlay" class="live-pos-overlay" hidden aria-hidden="true">
@@ -5037,7 +5193,7 @@ async function saveVoyageChains() {
 const TAB_STORAGE_KEY = 'arctium_active_tab';
 const ESTIMATE_TAB_IDS = ['tab-tc', 'tab-voy', 'tab-scenario-analysis'];
 const MORE_TAB_IDS = ['tab-cp', 'tab-bunkers', 'tab-tank-cleaning', 'tab-ship-finance', 'tab-voyage-actual'];
-const VALID_TABS = ['tab-dashboard', 'tab-watchlist', 'tab-tc', 'tab-voy', 'tab-scenario-analysis', 'tab-emissions', 'tab-route', ...MORE_TAB_IDS];
+const VALID_TABS = ['tab-dashboard', 'tab-watchlist', 'tab-ffa', 'tab-tc', 'tab-voy', 'tab-scenario-analysis', 'tab-emissions', 'tab-route', ...MORE_TAB_IDS];
 const SHIP_FINANCE_IFRAME_SRC = 'ship-finance-calculator.html?v=20260528q';
 
 const TAB_IFRAME_IDS = {
@@ -5049,7 +5205,8 @@ const TAB_IFRAME_IDS = {
   'tab-tank-cleaning': 'tankCleaningFrame',
   'tab-ship-finance': 'shipFinanceFrame',
   'tab-scenario-analysis': 'scenarioAnalysisFrame',
-  'tab-voyage-actual': 'voyageActualFrame'
+  'tab-voyage-actual': 'voyageActualFrame',
+  'tab-ffa': 'ffaFrame'
 };
 
 function resolveIframeSrc(src) {
@@ -5145,7 +5302,7 @@ function postIframeUiState() {
     isAdmin,
     isOps
   };
-  ['watchlistFrame', 'emissionsFrame', 'routeFrame', 'cpFrame', 'bunkerFrame', 'tankCleaningFrame', 'shipFinanceFrame', 'scenarioAnalysisFrame', 'voyageActualFrame'].forEach((id) => {
+  ['watchlistFrame', 'emissionsFrame', 'routeFrame', 'cpFrame', 'bunkerFrame', 'tankCleaningFrame', 'shipFinanceFrame', 'scenarioAnalysisFrame', 'voyageActualFrame', 'ffaFrame'].forEach((id) => {
     const frame = document.getElementById(id);
     if (frame?.getAttribute('src') && frame.contentWindow) {
       frame.contentWindow.postMessage(payload, '*');
@@ -5167,7 +5324,8 @@ window.addEventListener('message', (e) => {
     e.data?.type === 'arctium-route-ready' ||
     e.data?.type === 'arctium-cp-ready' ||
     e.data?.type === 'arctium-scenario-analysis-ready' ||
-    e.data?.type === 'arctium-watchlist-ready'
+    e.data?.type === 'arctium-watchlist-ready' ||
+    e.data?.type === 'arctium-ffa-ready'
   ) {
     postIframeUiState();
   }
@@ -5290,7 +5448,7 @@ function switchTab(id) {
   if (id === 'tab-voy') {
     wirePortAutocompleteForAppSafe();
   }
-  if (id === 'tab-watchlist' || id === 'tab-emissions' || id === 'tab-bunkers' || id === 'tab-tank-cleaning' || id === 'tab-ship-finance' || id === 'tab-route' || id === 'tab-cp' || id === 'tab-scenario-analysis' || id === 'tab-voyage-actual') {
+  if (id === 'tab-watchlist' || id === 'tab-emissions' || id === 'tab-bunkers' || id === 'tab-tank-cleaning' || id === 'tab-ship-finance' || id === 'tab-route' || id === 'tab-cp' || id === 'tab-scenario-analysis' || id === 'tab-voyage-actual' || id === 'tab-ffa') {
     postIframeUiState();
   }
 }
@@ -5535,7 +5693,7 @@ async function authOnLogin(user) {
   dashE2UnresolvedInit();
   const afterDataReady = () => {
     applyRoleUI();
-    if (['tab-watchlist', 'tab-emissions', 'tab-bunkers', 'tab-tank-cleaning', 'tab-ship-finance', 'tab-route', 'tab-scenario-analysis', 'tab-voyage-actual'].includes(getActiveTab())) postIframeUiState();
+    if (['tab-watchlist', 'tab-emissions', 'tab-bunkers', 'tab-tank-cleaning', 'tab-ship-finance', 'tab-route', 'tab-scenario-analysis', 'tab-voyage-actual', 'tab-ffa'].includes(getActiveTab())) postIframeUiState();
     livePosRefreshUI();
     void reloadDashE2UnresolvedComments();
     if (typeof twelveQuotesUpdateAdminUi === 'function') twelveQuotesUpdateAdminUi();
@@ -5556,7 +5714,16 @@ function isLocalPreview() {
   return local && new URLSearchParams(location.search).has('preview');
 }
 
+function isOfflineShell() {
+  const host = location.hostname;
+  return location.protocol === 'file:' || host === 'localhost' || host === '127.0.0.1' || host === '';
+}
+
 async function authInit() {
+  if (isOfflineShell() && !isLocalPreview()) {
+    authHideLogin();
+    return;
+  }
   if (isLocalPreview()) {
     currentUser = { id: 'local-preview', email: 'local@preview' };
     window.currentUser = currentUser;
@@ -7636,11 +7803,258 @@ function eventTargetMatches(target, selector) {
   return !!(target && typeof target.matches === 'function' && target.matches(selector));
 }
 
+const DASH_TC_ROWS = [
+  { label: 'VLCC', prefix: 'TC-VLCC' },
+  { label: 'Suez', prefix: 'TC-SUEZ' },
+  { label: 'Afra', prefix: 'TC-AFRA' },
+  { label: 'LR1', prefix: 'TC-LR1' },
+  { label: 'MR', prefix: 'TC-MR' }
+];
+const DASH_TC_TENORS = ['1Y', '2Y', '3Y', '5Y'];
+
+function dashTcFmtMoney(value) {
+  const n = Number(value);
+  if (!Number.isFinite(n)) return '—';
+  return Math.round(n).toLocaleString('en-US');
+}
+
+function dashTcFmtDate(iso) {
+  if (!iso) return '';
+  const d = new Date(String(iso) + 'T00:00:00Z');
+  if (Number.isNaN(d.getTime())) return String(iso);
+  const months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+  return d.getUTCDate() + ' ' + months[d.getUTCMonth()] + ' ' + d.getUTCFullYear();
+}
+
+function dashTcTone(latest, prev) {
+  const a = Number(latest);
+  const b = Number(prev);
+  if (!Number.isFinite(a) || !Number.isFinite(b) || a === b) return '';
+  return a > b ? 'tc-up' : 'tc-down';
+}
+
+function dashTcRender(byCode, dateLabel) {
+  const tbody = document.getElementById('dashTcTbody');
+  const meta = document.getElementById('dashTcMeta');
+  if (!tbody) return;
+  if (meta) meta.textContent = dateLabel ? '$/day · ' + dateLabel : '$/day';
+  tbody.textContent = '';
+  DASH_TC_ROWS.forEach(row => {
+    const tr = document.createElement('tr');
+    const size = document.createElement('td');
+    size.textContent = row.label;
+    tr.appendChild(size);
+    DASH_TC_TENORS.forEach(tenor => {
+      const rec = byCode[row.prefix + '-' + tenor];
+      const td = document.createElement('td');
+      if (rec) {
+        td.textContent = dashTcFmtMoney(rec.latest);
+        const tone = dashTcTone(rec.latest, rec.prev);
+        if (tone) td.className = tone;
+      } else {
+        td.textContent = '—';
+      }
+      tr.appendChild(td);
+    });
+    tbody.appendChild(tr);
+  });
+}
+
+async function dashTcRatesInit() {
+  const tbody = document.getElementById('dashTcTbody');
+  const errEl = document.getElementById('dashTcErr');
+  if (!tbody) return;
+  dashTcRender({}, '');
+  if (errEl) {
+    errEl.hidden = true;
+    errEl.textContent = '';
+  }
+  const { data, error } = await sb.from('widget_tc').select('code,latest,prev,print_date');
+  if (error) {
+    if (errEl) {
+      errEl.hidden = false;
+      errEl.textContent = 'Could not load timecharter rates.';
+    }
+    return;
+  }
+  const byCode = {};
+  let latestDate = '';
+  (data || []).forEach(row => {
+    if (!row || !row.code) return;
+    byCode[String(row.code).toUpperCase()] = row;
+    const date = row.print_date ? String(row.print_date) : '';
+    if (date > latestDate) latestDate = date;
+  });
+  dashTcRender(byCode, dashTcFmtDate(latestDate));
+}
+
+const DASH_FFA_ROUTES = [
+  { code: 'TD22', name: 'USG-CHN', ri: 6 },
+  { code: 'TD3', name: 'MEG-CHN', ri: 0 },
+  { code: 'TC5', name: 'MEG-JPN', ri: 11 },
+  { code: 'TC18', name: 'USG-BRZ', ri: 19 },
+  { code: 'TC11', name: 'SKOREA-SPORE', ri: 14 },
+  { code: 'TC21-LS', name: 'USG-CBS', ri: 22 }
+];
+const DASH_FFA_TENORS = [
+  { label: 'Dec 26', sub: 'BALMO', key: 'BALMO', ti: 0 },
+  { label: 'Jan 27', sub: 'M+1', key: '+1_M', ti: 2 },
+  { label: 'Q1 27', sub: 'Q+1', key: '+1Q', ti: 8 },
+  { label: 'Cal 27', sub: 'Cal+1', key: '+1CAL', ti: 13 }
+];
+const DASH_FFA_ALIASES = {
+  'TC21-LS': ['TC21-LS', 'TC21_LS', 'TC21LS', 'TC21']
+};
+
+function dashFfaSamplePoint(ri, ti) {
+  const base = 8 + (ri % 9) * 4.25;
+  const di = 5;
+  const value = Math.round((base + ti * 1.15 + di * 0.17) * 1000) / 1000;
+  const change = Math.round(((di % 2 === 0 ? 1 : -1) * (0.15 + ti * 0.05)) * 1000) / 1000;
+  return { value, change };
+}
+
+function dashFfaSampleBook() {
+  const byCode = {};
+  DASH_FFA_ROUTES.forEach(route => {
+    byCode[route.code] = {};
+    DASH_FFA_TENORS.forEach(tenor => {
+      byCode[route.code][tenor.key] = dashFfaSamplePoint(route.ri, tenor.ti);
+    });
+  });
+  return { byCode, labels: null, date: '2026-12-11' };
+}
+
+function dashFfaFmtDollar(value) {
+  const n = Number(value);
+  if (!Number.isFinite(n)) return '—';
+  const dp = Math.abs(n) < 10 ? 3 : 2;
+  return n.toLocaleString('en-US', { minimumFractionDigits: dp, maximumFractionDigits: dp });
+}
+
+function dashFfaFmtPct(value, change) {
+  const v = Number(value);
+  const c = Number(change);
+  if (!Number.isFinite(v) || !Number.isFinite(c)) return { text: '', tone: 'flat' };
+  const prev = v - c;
+  if (!prev) return { text: '', tone: 'flat' };
+  const pct = (c / prev) * 100;
+  const body = Math.abs(pct).toLocaleString('en-US', { minimumFractionDigits: 1, maximumFractionDigits: 1 });
+  if (pct > 0) return { text: '+' + body + '%', tone: 'up' };
+  if (pct < 0) return { text: '−' + body + '%', tone: 'down' };
+  return { text: body + '%', tone: 'flat' };
+}
+
+function dashFfaRender(book) {
+  const head = document.getElementById('dashFfaHead');
+  const tbody = document.getElementById('dashFfaTbody');
+  const meta = document.getElementById('dashFfaMeta');
+  if (!head || !tbody) return;
+  if (meta) meta.textContent = book.date ? '$/t · ' + dashTcFmtDate(book.date) : '$/t';
+  head.textContent = '';
+  const routeTh = document.createElement('th');
+  routeTh.scope = 'col';
+  routeTh.textContent = 'Route';
+  head.appendChild(routeTh);
+  DASH_FFA_TENORS.forEach(tenor => {
+    const th = document.createElement('th');
+    th.scope = 'col';
+    const label = (book.labels && book.labels[tenor.key]) || tenor.label;
+    th.appendChild(document.createTextNode(label));
+    const sub = document.createElement('span');
+    sub.className = 'th-sub';
+    sub.textContent = tenor.sub;
+    th.appendChild(sub);
+    head.appendChild(th);
+  });
+  tbody.textContent = '';
+  DASH_FFA_ROUTES.forEach(route => {
+    const tr = document.createElement('tr');
+    const nameTd = document.createElement('td');
+    const code = document.createElement('div');
+    code.className = 'ffa-code';
+    code.textContent = route.code;
+    const name = document.createElement('div');
+    name.className = 'ffa-name';
+    name.textContent = route.name;
+    nameTd.appendChild(code);
+    nameTd.appendChild(name);
+    tr.appendChild(nameTd);
+    const cells = book.byCode[route.code] || {};
+    DASH_FFA_TENORS.forEach(tenor => {
+      const td = document.createElement('td');
+      const rec = cells[tenor.key];
+      const val = document.createElement('div');
+      val.className = 'ffa-val';
+      val.textContent = rec ? dashFfaFmtDollar(rec.value) : '—';
+      td.appendChild(val);
+      if (rec) {
+        const chg = dashFfaFmtPct(rec.value, rec.change);
+        if (chg.text) {
+          const chgEl = document.createElement('div');
+          chgEl.className = 'ffa-chg ' + chg.tone;
+          chgEl.textContent = chg.text;
+          td.appendChild(chgEl);
+        }
+      }
+      tr.appendChild(td);
+    });
+    tbody.appendChild(tr);
+  });
+}
+
+function dashFfaIndexRows(rows) {
+  const byCode = {};
+  const labels = {};
+  (rows || []).forEach(row => {
+    if (!row || !row.product || !row.tenor) return;
+    const product = String(row.product).toUpperCase();
+    const code = DASH_FFA_ROUTES.find(route => {
+      if (route.code.toUpperCase() === product) return true;
+      const aliases = DASH_FFA_ALIASES[route.code] || [];
+      return aliases.some(alias => alias.toUpperCase() === product);
+    });
+    if (!code) return;
+    if (!byCode[code.code]) byCode[code.code] = {};
+    byCode[code.code][row.tenor] = { value: row.value, change: row.change };
+    if (row.period_label) labels[row.tenor] = row.period_label;
+  });
+  return { byCode, labels };
+}
+
+async function dashFfaInit() {
+  if (!document.getElementById('dashFfaTbody')) return;
+  dashFfaRender(dashFfaSampleBook());
+  try {
+    const latestRes = await sb.from('fwd_curves')
+      .select('assess_date')
+      .eq('kind', 'wet_ffa')
+      .eq('unit', '$/t')
+      .order('assess_date', { ascending: false })
+      .limit(1);
+    if (latestRes.error || !latestRes.data || !latestRes.data[0]) return;
+    const date = latestRes.data[0].assess_date;
+    const products = DASH_FFA_ROUTES.flatMap(route => DASH_FFA_ALIASES[route.code] || [route.code]);
+    const curveRes = await sb.from('fwd_curves')
+      .select('product,tenor,period_label,value,change')
+      .eq('kind', 'wet_ffa')
+      .eq('unit', '$/t')
+      .eq('assess_date', date)
+      .in('product', products)
+      .in('tenor', DASH_FFA_TENORS.map(tenor => tenor.key));
+    if (curveRes.error || !curveRes.data || !curveRes.data.length) return;
+    const indexed = dashFfaIndexRows(curveRes.data);
+    dashFfaRender({ byCode: indexed.byCode, labels: indexed.labels, date });
+  } catch (_) {}
+}
+
 window.onload = async () => {
   await authInit();
   livePosInit();
   dashElement1QuotesInit();
   dashE2UnresolvedInit();
+  dashTcRatesInit();
+  dashFfaInit();
   dashListRender();
   dashSnapDetailInit();
   document.addEventListener('input', (e) => {
