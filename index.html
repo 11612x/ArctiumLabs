@@ -1829,13 +1829,19 @@
     padding-right: 10px;
   }
 
+  .db-widget--tc .tc-rates td:first-child {
+    color: var(--text);
+    font-weight: 600;
+  }
+
   .db-widget--tc .tc-rates td {
     padding: 5px 0 5px 8px;
     border-bottom: 1px solid var(--border);
     text-align: right;
     color: var(--text);
-    font-weight: 600;
+    font-weight: 400;
     white-space: nowrap;
+    vertical-align: top;
     font-variant-numeric: tabular-nums;
   }
 
@@ -1843,8 +1849,27 @@
     border-bottom: none;
   }
 
-  .db-widget--tc .tc-rates td.tc-up { color: var(--teal); }
-  .db-widget--tc .tc-rates td.tc-down { color: var(--red); }
+  .db-widget--tc .tc-rates .tc-name {
+    color: var(--text-muted);
+    font-size: 10px;
+    font-weight: 400;
+  }
+
+  .db-widget--tc .tc-rates .tc-val {
+    color: var(--text);
+    font-weight: 600;
+    font-variant-numeric: tabular-nums;
+  }
+
+  .db-widget--tc .tc-rates .tc-chg {
+    font-size: 10px;
+    font-weight: 400;
+    font-variant-numeric: tabular-nums;
+  }
+
+  .db-widget--tc .tc-rates .tc-chg.up { color: var(--teal); }
+  .db-widget--tc .tc-rates .tc-chg.down { color: var(--red); }
+  .db-widget--tc .tc-rates .tc-chg.flat { color: var(--text-muted); }
 
   .db-widget--tc .tc-rates-err {
     font-size: 11px;
@@ -4572,6 +4597,35 @@
           </div>
         </div>
       </article>
+      <article class="db-widget db-widget--dash-slot db-widget--tc">
+        <div class="db-widget-head">Timecharter <span class="tc-rates-meta" id="dashTcMeta">$/day</span></div>
+        <div class="db-widget-body">
+          <table class="tc-rates" aria-label="Braemar Eco timecharter rates">
+            <thead>
+              <tr>
+                <th scope="col">Class</th>
+                <th scope="col">1Y</th>
+                <th scope="col">2Y</th>
+                <th scope="col">3Y</th>
+                <th scope="col">5Y</th>
+              </tr>
+            </thead>
+            <tbody id="dashTcTbody"></tbody>
+          </table>
+          <p class="tc-rates-err" id="dashTcErr" hidden role="alert"></p>
+        </div>
+      </article>
+      <article class="db-widget db-widget--dash-slot db-widget--ffa">
+        <div class="db-widget-head">FFA <span class="tc-rates-meta" id="dashFfaMeta">$/t</span></div>
+        <div class="db-widget-body">
+          <table class="ffa-mini" aria-label="FFA rates">
+            <thead>
+              <tr id="dashFfaHead"></tr>
+            </thead>
+            <tbody id="dashFfaTbody"></tbody>
+          </table>
+        </div>
+      </article>
       <article class="db-widget db-widget--dash-slot db-widget--e1-quotes">
         <div class="db-widget-head">Instruments</div>
         <div class="db-widget-body">
@@ -4590,35 +4644,6 @@
             <tbody id="e1qTbody"></tbody>
           </table>
           <p class="e1q-err" id="e1qErr" hidden role="alert"></p>
-        </div>
-      </article>
-      <article class="db-widget db-widget--dash-slot db-widget--ffa">
-        <div class="db-widget-head">FFA <span class="tc-rates-meta" id="dashFfaMeta">$/t</span></div>
-        <div class="db-widget-body">
-          <table class="ffa-mini" aria-label="FFA rates">
-            <thead>
-              <tr id="dashFfaHead"></tr>
-            </thead>
-            <tbody id="dashFfaTbody"></tbody>
-          </table>
-        </div>
-      </article>
-      <article class="db-widget db-widget--dash-slot db-widget--tc">
-        <div class="db-widget-head">Timecharter <span class="tc-rates-meta" id="dashTcMeta">$/day</span></div>
-        <div class="db-widget-body">
-          <table class="tc-rates" aria-label="Timecharter rates by vessel size">
-            <thead>
-              <tr>
-                <th scope="col">Size</th>
-                <th scope="col">1Y</th>
-                <th scope="col">2Y</th>
-                <th scope="col">3Y</th>
-                <th scope="col">5Y</th>
-              </tr>
-            </thead>
-            <tbody id="dashTcTbody"></tbody>
-          </table>
-          <p class="tc-rates-err" id="dashTcErr" hidden role="alert"></p>
         </div>
       </article>
       <article class="db-widget db-widget--dash-slot db-widget--e2-unresolved">
@@ -7875,17 +7900,40 @@ function eventTargetMatches(target, selector) {
 
 const DASH_TC_ROWS = [
   { label: 'VLCC', prefix: 'TC-VLCC' },
-  { label: 'Suez', prefix: 'TC-SUEZ' },
-  { label: 'Afra', prefix: 'TC-AFRA' },
+  { label: 'Suezmax', prefix: 'TC-SUEZ' },
+  { label: 'Aframax', prefix: 'TC-AFRA' },
+  { label: 'LR2', prefix: 'TC-LR2', mirror: 'TC-AFRA' },
   { label: 'LR1', prefix: 'TC-LR1' },
-  { label: 'MR', prefix: 'TC-MR' }
+  { label: 'MR2', prefix: 'TC-MR' }
 ];
 const DASH_TC_TENORS = ['1Y', '2Y', '3Y', '5Y'];
 
-function dashTcFmtMoney(value) {
+function dashTcFmtK(value) {
   const n = Number(value);
   if (!Number.isFinite(n)) return '—';
-  return Math.round(n).toLocaleString('en-US');
+  return (n / 1000).toLocaleString('en-US', { minimumFractionDigits: 1, maximumFractionDigits: 1 }) + 'k';
+}
+
+function dashTcFmtKChange(latest, prev) {
+  const a = Number(latest);
+  const b = Number(prev);
+  if (!Number.isFinite(a) || !Number.isFinite(b)) return null;
+  const diff = a - b;
+  const body = (Math.abs(diff) / 1000).toLocaleString('en-US', { minimumFractionDigits: 1, maximumFractionDigits: 1 });
+  if (diff > 0) return { text: '+' + body + 'k', tone: 'up' };
+  if (diff < 0) return { text: '−' + body + 'k', tone: 'down' };
+  return { text: body + 'k', tone: 'flat' };
+}
+
+function dashTcRecord(byCode, prefix, tenor) {
+  return byCode[prefix + '-' + tenor] || null;
+}
+
+function dashTcRowSource(row, byCode) {
+  const own = DASH_TC_TENORS.some(tenor => dashTcRecord(byCode, row.prefix, tenor));
+  if (own || !row.mirror) return { prefix: row.prefix, mirrored: false };
+  const mirrored = DASH_TC_TENORS.some(tenor => dashTcRecord(byCode, row.mirror, tenor));
+  return mirrored ? { prefix: row.mirror, mirrored: true } : { prefix: row.prefix, mirrored: false };
 }
 
 function dashTcFmtDate(iso) {
@@ -7896,33 +7944,39 @@ function dashTcFmtDate(iso) {
   return d.getUTCDate() + ' ' + months[d.getUTCMonth()] + ' ' + d.getUTCFullYear();
 }
 
-function dashTcTone(latest, prev) {
-  const a = Number(latest);
-  const b = Number(prev);
-  if (!Number.isFinite(a) || !Number.isFinite(b) || a === b) return '';
-  return a > b ? 'tc-up' : 'tc-down';
-}
-
 function dashTcRender(byCode, dateLabel) {
   const tbody = document.getElementById('dashTcTbody');
   const meta = document.getElementById('dashTcMeta');
   if (!tbody) return;
-  if (meta) meta.textContent = dateLabel ? '$/day · ' + dateLabel : '$/day';
+  if (meta) meta.textContent = dateLabel ? 'Eco · ' + dateLabel : 'Eco';
   tbody.textContent = '';
   DASH_TC_ROWS.forEach(row => {
+    const source = dashTcRowSource(row, byCode);
     const tr = document.createElement('tr');
     const size = document.createElement('td');
     size.textContent = row.label;
+    if (source.mirrored) {
+      const note = document.createElement('div');
+      note.className = 'tc-name';
+      note.textContent = 'same as Aframax';
+      size.appendChild(note);
+    }
     tr.appendChild(size);
     DASH_TC_TENORS.forEach(tenor => {
-      const rec = byCode[row.prefix + '-' + tenor];
+      const rec = dashTcRecord(byCode, source.prefix, tenor);
       const td = document.createElement('td');
+      const val = document.createElement('div');
+      val.className = 'tc-val';
+      val.textContent = rec ? dashTcFmtK(rec.latest) : '—';
+      td.appendChild(val);
       if (rec) {
-        td.textContent = dashTcFmtMoney(rec.latest);
-        const tone = dashTcTone(rec.latest, rec.prev);
-        if (tone) td.className = tone;
-      } else {
-        td.textContent = '—';
+        const chg = dashTcFmtKChange(rec.latest, rec.prev);
+        if (chg) {
+          const chgEl = document.createElement('div');
+          chgEl.className = 'tc-chg ' + chg.tone;
+          chgEl.textContent = chg.text;
+          td.appendChild(chgEl);
+        }
       }
       tr.appendChild(td);
     });

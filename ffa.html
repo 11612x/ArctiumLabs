@@ -366,6 +366,32 @@
   table.mini th { position: sticky; top: 0; background: var(--surface); color: var(--text-muted); font-weight: 400; letter-spacing: 0.08em; text-transform: uppercase; font-size: 10px; }
   table.mini td:first-child, table.mini th:first-child { text-align: left; position: sticky; left: 0; background: var(--surface); }
   #detailTenor { margin-bottom: 0.35rem; flex-wrap: wrap; }
+  #chgSeg[hidden], #boardNote[hidden] { display: none !important; }
+  .stale-amber { color: var(--amber); }
+  .ffa-card-head[data-tc-class] { cursor: pointer; }
+  .ffa-card-tag {
+    font-size: 10px;
+    font-weight: 400;
+    letter-spacing: 0.06em;
+    color: var(--text-muted);
+    text-transform: uppercase;
+  }
+  table.ffa tr.tc-premium td { color: var(--text-muted); }
+  #tcTenorSeg, #tcRangeSeg { flex-wrap: wrap; max-width: 100%; }
+  #tcRangeSeg { margin-top: 0.55rem; }
+  .empty-state {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    min-height: 120px;
+    padding: 1rem;
+    color: var(--text-muted);
+    font-size: 12px;
+    letter-spacing: 0.04em;
+    text-align: center;
+    border: 1px dashed var(--border);
+    border-radius: 6px;
+  }
 </style>
 </head>
 <body>
@@ -383,6 +409,7 @@
       <div class="seg" id="viewSeg">
         <button type="button" data-view="curve" class="active">Forward curve</button>
         <button type="button" data-view="history">Date history</button>
+        <button type="button" data-view="tc">Time charter</button>
       </div>
       <div class="seg" id="chgSeg">
         <button type="button" data-chg="pct" class="active">%</button>
@@ -401,9 +428,9 @@
         </div>
       </div>
     </div>
-    <p class="note" style="padding: 0 1.1rem 0.45rem;">Day chg is the Baltic reported change.</p>
+    <p class="note" id="boardNote" style="padding: 0 1.1rem 0.45rem;">Day chg is the Baltic reported change.</p>
     <div class="table-scroll" id="tableScroll"></div>
-    <p class="foot">Baltic Exchange FFA assessments via BRS</p>
+    <p class="foot" id="boardFoot">Baltic Exchange FFA assessments via BRS</p>
   </section>
   <main class="detail-pane" id="detailPane"></main>
 </div>
@@ -511,6 +538,27 @@ let curveChart = null;
 let histChart = null;
 let curveObserver = null;
 let histObserver = null;
+let tcPrints = [];
+let tcLoaded = false;
+let tcLoading = null;
+let tcTenor = '1Y';
+let tcRange = 'All';
+
+const TC_CLASSES = [
+  { code: 'VLCC', label: 'VLCC' },
+  { code: 'SUEZ', label: 'Suezmax' },
+  { code: 'AFRA', label: 'Aframax' },
+  { code: 'LR2', label: 'LR2' },
+  { code: 'LR1', label: 'LR1' },
+  { code: 'MR', label: 'MR2' },
+  { code: 'HANDY', label: 'Handy' }
+];
+const TC_VARIANTS = [
+  { code: 'TC', label: 'Eco' },
+  { code: 'TCS', label: 'Eco scrubber' },
+  { code: 'TCN', label: 'Non-eco' }
+];
+const TC_TENORS = ['1Y', '2Y', '3Y', '5Y'];
 
 function addDays(iso, days) {
   const d = new Date(iso + 'T00:00:00Z');
@@ -643,9 +691,15 @@ function routeByCode(code) {
   return routes.find((r) => r.code === code) || null;
 }
 
+function tcClassCode(code) {
+  const match = /^tc-(VLCC|SUEZ|AFRA|LR2|LR1|MR|HANDY)$/.exec(code || '');
+  return match ? match[1] : null;
+}
+
 function selectedCode() {
   const code = decodeURIComponent((location.hash || '').replace(/^#/, ''));
   if (!code) return null;
+  if (tcClassCode(code)) return code;
   if (routeByCode(code) || curves.some((c) => c.product === code)) return code;
   return null;
 }
@@ -758,7 +812,23 @@ function routeCell(route) {
   return '<td class="sticky"><div class="route-code">' + escapeHtml(route.code) + mark + '</div><div class="route-sub">' + escapeHtml(shortName(route)) + size + '</div></td>';
 }
 
+function calendarDaysSince(iso) {
+  const start = new Date(iso + 'T00:00:00Z');
+  const end = new Date(todayIso() + 'T00:00:00Z');
+  return Math.round((end - start) / 86400000);
+}
+
 function renderHead() {
+  if (viewMode === 'tc') {
+    const iso = tcLatestIso();
+    if (!iso) {
+      headMeta.textContent = 'Braemar TC assessment';
+      return;
+    }
+    const old = calendarDaysSince(iso) > 10;
+    headMeta.innerHTML = 'Braemar TC assessment · <span class="' + (old ? 'stale-amber' : '') + '">' + escapeHtml(fmtDate(iso)) + '</span>';
+    return;
+  }
   if (!latestDate) {
     headMeta.textContent = 'No assessment';
     return;
@@ -819,6 +889,12 @@ function syncControls() {
   document.querySelectorAll('#rangeSeg [data-range]').forEach((btn) => btn.classList.toggle('active', btn.dataset.range === histRange));
   document.querySelectorAll('#alignSeg [data-align]').forEach((btn) => btn.classList.toggle('active', btn.dataset.align === alignMode));
   histControls.hidden = viewMode !== 'history';
+  const chgSeg = document.getElementById('chgSeg');
+  if (chgSeg) chgSeg.hidden = viewMode === 'tc';
+  const note = document.getElementById('boardNote');
+  if (note) note.hidden = viewMode === 'tc';
+  const foot = document.getElementById('boardFoot');
+  if (foot) foot.textContent = viewMode === 'tc' ? 'Braemar period rates, $/day' : 'Baltic Exchange FFA assessments via BRS';
   if (tenorSelect.value !== histTenor) tenorSelect.value = histTenor;
 }
 
@@ -1071,6 +1147,325 @@ async function loadSpotSeries(route) {
   return rows;
 }
 
+function tcCodeList() {
+  const list = [];
+  TC_CLASSES.forEach((klass) => {
+    TC_VARIANTS.forEach((variant) => {
+      TC_TENORS.forEach((tenor) => list.push(variant.code + '-' + klass.code + '-' + tenor));
+    });
+  });
+  return list;
+}
+
+function tcLatestIso() {
+  let iso = null;
+  (tcPrints || []).forEach((row) => {
+    const date = String(row.print_date || '').slice(0, 10);
+    if (date && (!iso || date > iso)) iso = date;
+  });
+  return iso;
+}
+
+function tcSeries(variant, klass, tenor) {
+  const code = variant + '-' + klass + '-' + tenor;
+  return (tcPrints || [])
+    .filter((row) => row.code === code && num(row.value) != null)
+    .map((row) => ({ code: row.code, print_date: String(row.print_date).slice(0, 10), value: num(row.value) }))
+    .sort((a, b) => (a.print_date < b.print_date ? -1 : a.print_date > b.print_date ? 1 : 0));
+}
+
+function tcEnds(variant, klass, tenor) {
+  const rows = tcSeries(variant, klass, tenor);
+  if (!rows.length) return { latest: null, prev: null };
+  return { latest: rows[rows.length - 1], prev: rows.length > 1 ? rows[rows.length - 2] : null };
+}
+
+function tcVariantAny(variant, klass) {
+  return TC_TENORS.some((tenor) => tcSeries(variant, klass, tenor).length > 0);
+}
+
+function tcClassHas(klass) {
+  return TC_VARIANTS.some((variant) => tcVariantAny(variant.code, klass));
+}
+
+function lr2MatchesAfra() {
+  let any = false;
+  for (let vi = 0; vi < TC_VARIANTS.length; vi += 1) {
+    for (let ti = 0; ti < TC_TENORS.length; ti += 1) {
+      const variant = TC_VARIANTS[vi].code;
+      const tenor = TC_TENORS[ti];
+      const lr2 = tcEnds(variant, 'LR2', tenor).latest;
+      const afra = tcEnds(variant, 'AFRA', tenor).latest;
+      const left = lr2 ? num(lr2.value) : null;
+      const right = afra ? num(afra.value) : null;
+      if (left == null && right == null) continue;
+      any = true;
+      if (left == null || right == null || left !== right) return false;
+    }
+  }
+  return any;
+}
+
+function fmtKday(v) {
+  const n = num(v);
+  if (n == null) return '—';
+  return (n / 1000).toLocaleString('en-US', { minimumFractionDigits: 1, maximumFractionDigits: 1 }) + 'k';
+}
+
+function fmtKdaySigned(v) {
+  const n = num(v);
+  if (n == null) return '';
+  const body = (Math.abs(n) / 1000).toLocaleString('en-US', { minimumFractionDigits: 1, maximumFractionDigits: 1 });
+  if (n > 0) return '+' + body + 'k';
+  if (n < 0) return '−' + body + 'k';
+  return body + 'k';
+}
+
+function tcCell(variant, klass, tenor) {
+  const ends = tcEnds(variant, klass, tenor);
+  if (!ends.latest || num(ends.latest.value) == null) return '<td><div class="cell-val flat">—</div></td>';
+  const diff = ends.prev && num(ends.prev.value) != null ? num(ends.latest.value) - num(ends.prev.value) : null;
+  const chg = diff == null ? '' : '<div class="cell-chg ' + tone(diff) + '">' + fmtKdaySigned(diff) + '</div>';
+  return '<td><div class="cell-val">' + fmtKday(ends.latest.value) + '</div>' + chg + '</td>';
+}
+
+function tcPremiumCell(klass, tenor) {
+  const eco = tcEnds('TC', klass, tenor).latest;
+  const non = tcEnds('TCN', klass, tenor).latest;
+  if (!eco || !non || num(eco.value) == null || num(non.value) == null) return '<td><div class="cell-val flat">—</div></td>';
+  return '<td><div class="cell-val flat">' + fmtKdaySigned(num(eco.value) - num(non.value)) + '</div></td>';
+}
+
+function tcCardHtml(klass) {
+  const tag = klass.code === 'LR2' && lr2MatchesAfra() ? '<span class="ffa-card-tag">same as Aframax</span>' : '';
+  const head = '<div class="ffa-card-head" data-tc-class="' + klass.code + '" role="button" tabindex="0">' + escapeHtml(klass.label) + tag + '</div>';
+  const cols = '<th class="sticky">Variant</th>' + TC_TENORS.map((tenor) => '<th>' + tenor + '</th>').join('');
+  const rows = TC_VARIANTS.filter((variant) => tcVariantAny(variant.code, klass.code)).map((variant) => {
+    return '<tr><td class="sticky">' + escapeHtml(variant.label) + '</td>' + TC_TENORS.map((tenor) => tcCell(variant.code, klass.code, tenor)).join('') + '</tr>';
+  }).join('');
+  const premium = '<tr class="tc-premium"><td class="sticky">Eco premium</td>' + TC_TENORS.map((tenor) => tcPremiumCell(klass.code, tenor)).join('') + '</tr>';
+  return '<section class="ffa-card">' + head + '<div class="ffa-card-scroll"><table class="ffa"><thead><tr>' + cols + '</tr></thead><tbody>' + rows + premium + '</tbody></table></div></section>';
+}
+
+function renderTcBoard() {
+  if (!tcLoaded) {
+    hotCol = -1;
+    hotTable = null;
+    tableScroll.innerHTML = '<div class="empty-state">Loading…</div>';
+    ensureTcPrints().then(() => {
+      if (viewMode === 'tc') render();
+    }).catch((err) => {
+      if (viewMode !== 'tc') return;
+      tableScroll.innerHTML = '<div class="empty-state">' + escapeHtml(err && err.message ? err.message : 'Could not load Braemar TC prints.') + '</div>';
+    });
+    return;
+  }
+  hotCol = -1;
+  hotTable = null;
+  tableScroll.innerHTML = TC_CLASSES.map((klass) => tcCardHtml(klass)).join('');
+}
+
+function tcValueOn(variant, klass, tenor, date) {
+  const row = tcSeries(variant, klass, tenor).find((item) => item.print_date === date);
+  return row ? row.value : null;
+}
+
+function tcTenorDates(klass, tenor) {
+  const set = new Set();
+  TC_VARIANTS.forEach((variant) => {
+    tcSeries(variant.code, klass, tenor).forEach((row) => set.add(row.print_date));
+  });
+  return [...set].sort((a, b) => (a < b ? 1 : -1)).slice(0, 8);
+}
+
+function tcDetailTableHtml(klass) {
+  const dates = tcTenorDates(klass, tcTenor);
+  const head = '<th>Date</th><th>Eco</th><th>Scrubber</th><th>Non-eco</th>';
+  const body = dates.map((date) => {
+    const cells = TC_VARIANTS.map((variant) => {
+      const value = tcValueOn(variant.code, klass, tcTenor, date);
+      return '<td>' + (value == null ? '—' : fmtKday(value)) + '</td>';
+    }).join('');
+    return '<tr><td>' + escapeHtml(fmtShort(date)) + '</td>' + cells + '</tr>';
+  }).join('');
+  return '<div class="detail-table-scroll"><table class="mini"><thead><tr>' + head + '</tr></thead><tbody>' + body + '</tbody></table></div>';
+}
+
+function tcDetailHtml(klass) {
+  const label = (TC_CLASSES.find((item) => item.code === klass) || { label: klass }).label;
+  const top = '<div class="detail-inner">' +
+    '<button type="button" class="back-btn" data-back>Back</button>' +
+    '<div class="detail-top"><div class="detail-name">' + escapeHtml(label) + '</div>' +
+    '<button type="button" class="close-x" data-back aria-label="Close">×</button></div>' +
+    '<p class="detail-sub">Braemar TC, $/day</p>';
+  if (!tcClassHas(klass)) {
+    return top + '<div class="empty-state">No Braemar TC prints for this class yet.</div></div>';
+  }
+  const tenorBtns = TC_TENORS.map((tenor) => '<button type="button" data-tc-tenor="' + tenor + '"' + (tenor === tcTenor ? ' class="active"' : '') + '>' + tenor + '</button>').join('');
+  const rangeBtns = ['3M', '1Y', 'All'].map((range) => '<button type="button" data-tc-range="' + range + '"' + (range === tcRange ? ' class="active"' : '') + '>' + range + '</button>').join('');
+  return top +
+    '<div class="seg" id="tcTenorSeg">' + tenorBtns + '</div>' +
+    '<div class="seg" id="tcRangeSeg">' + rangeBtns + '</div>' +
+    '<div class="hist-chart" id="tcChart" style="margin-top:0.75rem"></div><div class="legend" id="tcLegend"></div>' +
+    '<div class="card" style="margin-top:0.75rem"><div class="card-head"><div class="card-title">Tenor × date</div><button type="button" class="text-btn" id="csvBtn">CSV</button></div>' +
+    tcDetailTableHtml(klass) + '</div></div>';
+}
+
+function tcCutoff(klass) {
+  if (tcRange === 'All') return null;
+  const days = tcRange === '3M' ? 92 : tcRange === '1Y' ? 366 : null;
+  if (!days) return null;
+  let latest = null;
+  TC_VARIANTS.forEach((variant) => {
+    tcSeries(variant.code, klass, tcTenor).forEach((row) => {
+      if (!latest || row.print_date > latest) latest = row.print_date;
+    });
+  });
+  return latest ? addDays(latest, -days) : null;
+}
+
+function drawTcChart(klass) {
+  const el = document.getElementById('tcChart');
+  if (!el || !window.LightweightCharts) return;
+  const cutoff = tcCutoff(klass);
+  const palette = {
+    TC: cssColor('--accent', '#a8b8a8'),
+    TCS: '#7898b8',
+    TCN: '#b89858'
+  };
+  const labels = { TC: 'Eco', TCS: 'Eco scrubber', TCN: 'Non-eco' };
+  try {
+    histChart = makeChart(el);
+    let any = false;
+    const legend = [];
+    TC_VARIANTS.forEach((variant) => {
+      let rows = tcSeries(variant.code, klass, tcTenor);
+      if (cutoff) rows = rows.filter((row) => row.print_date >= cutoff);
+      const data = dedupeSeries(rows, 'print_date');
+      if (!data.length) return;
+      any = true;
+      const series = histChart.addLineSeries({
+        color: palette[variant.code],
+        lineWidth: 2,
+        priceLineVisible: false,
+        lastValueVisible: false
+      });
+      series.setData(data);
+      legend.push('<span><i style="background:' + palette[variant.code] + '"></i>' + labels[variant.code] + '</span>');
+    });
+    const legendEl = document.getElementById('tcLegend');
+    if (!any) {
+      histChart.remove();
+      histChart = null;
+      el.innerHTML = '<div class="chart-empty">No history</div>';
+      if (legendEl) legendEl.innerHTML = '';
+      return;
+    }
+    histChart.timeScale().fitContent();
+    watchChart(histChart, el, 'hist');
+    if (legendEl) legendEl.innerHTML = legend.join('');
+  } catch (_) {
+    el.innerHTML = '<div class="chart-empty">No history</div>';
+  }
+}
+
+function csvForTc(klass) {
+  const dates = tcTenorDates(klass, tcTenor);
+  const lines = [['date', 'Eco', 'Eco scrubber', 'Non-eco'].map(csvEscape).join(',')];
+  dates.forEach((date) => {
+    const vals = TC_VARIANTS.map((variant) => {
+      const value = tcValueOn(variant.code, klass, tcTenor, date);
+      return value == null ? '' : String(value);
+    });
+    lines.push([date, ...vals].map(csvEscape).join(','));
+  });
+  return lines.join('\n');
+}
+
+function downloadTcCsv(klass) {
+  const blob = new Blob(['\uFEFF' + csvForTc(klass)], { type: 'text/csv;charset=utf-8' });
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = 'tc_' + klass + '_' + tcTenor + '_' + (tcLatestIso() || 'date') + '.csv';
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+}
+
+async function fetchTcPrints() {
+  const since = addDays(todayIso(), -730);
+  const codes = tcCodeList();
+  const pageSize = 1000;
+  const rows = [];
+  for (let from = 0; from < 40000; from += pageSize) {
+    const { data, error } = await sb.from('market_prints')
+      .select('code,print_date,value')
+      .in('code', codes)
+      .gte('print_date', since)
+      .order('print_date', { ascending: true })
+      .range(from, from + pageSize - 1);
+    if (error) throw error;
+    rows.push(...(data || []).map((row) => ({
+      code: row.code,
+      print_date: String(row.print_date).slice(0, 10),
+      value: num(row.value)
+    })));
+    if (!data || data.length < pageSize) break;
+  }
+  return rows;
+}
+
+function ensureTcPrints() {
+  if (tcLoaded) return Promise.resolve(tcPrints);
+  if (tcLoading) return tcLoading;
+  tcLoading = (async () => {
+    if (previewSample || !sb) {
+      tcPrints = buildPreview().tcPrints;
+      tcLoaded = true;
+      return tcPrints;
+    }
+    tcPrints = await fetchTcPrints();
+    tcLoaded = true;
+    return tcPrints;
+  })().finally(() => { tcLoading = null; });
+  return tcLoading;
+}
+
+function buildTcPreview() {
+  const dates = [];
+  for (let i = 9; i >= 0; i -= 1) dates.push(addDays('2026-12-11', -7 * i));
+  const bases = {
+    VLCC: [205000, 145000, 86000, 72000],
+    SUEZ: [125000, 93000, 63000, 53000],
+    AFRA: [83000, 58000, 48000, 38000],
+    LR2: [83000, 58000, 48000, 38000],
+    LR1: [68500, 47000, 34000, 29000],
+    MR: [36000, 32000, 27000, 24000],
+    HANDY: [28000, 24000, 21000, null]
+  };
+  const adj = { TC: 0, TCS: 3500, TCN: -4500 };
+  const rows = [];
+  TC_CLASSES.forEach((klass) => {
+    TC_VARIANTS.forEach((variant) => {
+      TC_TENORS.forEach((tenor, ti) => {
+        if (variant.code === 'TCN' && tenor === '5Y') return;
+        if (klass.code === 'HANDY' && (variant.code !== 'TC' || tenor === '5Y')) return;
+        const base = bases[klass.code][ti];
+        if (base == null) return;
+        dates.forEach((date, di) => {
+          rows.push({
+            code: variant.code + '-' + klass.code + '-' + tenor,
+            print_date: date,
+            value: base + adj[variant.code] + (di - (dates.length - 1)) * 500
+          });
+        });
+      });
+    });
+  });
+  return rows;
+}
+
 async function renderDetail() {
   const token = ++detailToken;
   destroyCharts();
@@ -1078,6 +1473,24 @@ async function renderDetail() {
   app.classList.toggle('has-route', !!code);
   if (!code) {
     detailPane.innerHTML = '';
+    return;
+  }
+  const tcClass = tcClassCode(code);
+  if (tcClass) {
+    if (!tcLoaded) {
+      detailPane.innerHTML = '<div class="detail-inner"><div class="empty-state">Loading…</div></div>';
+      try {
+        await ensureTcPrints();
+        if (token !== detailToken) return;
+      } catch (err) {
+        if (token !== detailToken) return;
+        detailPane.innerHTML = '<div class="detail-inner"><div class="empty-state">' + escapeHtml(err && err.message ? err.message : 'Could not load Braemar TC prints.') + '</div></div>';
+        return;
+      }
+    }
+    if (token !== detailToken) return;
+    detailPane.innerHTML = tcDetailHtml(tcClass);
+    if (document.getElementById('tcChart')) drawTcChart(tcClass);
     return;
   }
   detailPane.innerHTML = detailHtml(code);
@@ -1100,7 +1513,8 @@ async function renderDetail() {
 function render() {
   renderHead();
   syncControls();
-  renderTable();
+  if (viewMode === 'tc') renderTcBoard();
+  else renderTable();
   renderDetail();
 }
 
@@ -1269,10 +1683,10 @@ function buildPreview() {
     .map((row) => ({ product: row.product, tenor: row.tenor, value: row.value, change: row.change, pct: dayPct(row.value, row.change) }))
     .sort((a, b) => Math.abs(b.pct || 0) - Math.abs(a.pct || 0))
     .slice(0, 5);
-  return { routeRows: routeRows, curveRows: curveRows, moverRows: moverRows, ws: ws, latest: latest };
+  return { routeRows: routeRows, curveRows: curveRows, moverRows: moverRows, ws: ws, latest: latest, tcPrints: buildTcPreview() };
 }
 
-function ingest(routeRows, curveRows, moverRows, wsMap, spotRows, latest) {
+function ingest(routeRows, curveRows, moverRows, wsMap, spotRows, latest, tcRows) {
   routes = routeRows.map((row) => ({
     code: row.code,
     name: row.name,
@@ -1321,6 +1735,10 @@ function ingest(routeRows, curveRows, moverRows, wsMap, spotRows, latest) {
     if (row.spot) spotByProduct[row.code] = row.spot;
   });
   latestDate = latest || datesAsc().slice(-1)[0] || null;
+  if (Array.isArray(tcRows)) {
+    tcPrints = tcRows;
+    tcLoaded = true;
+  }
   showApp();
   render();
 }
@@ -1351,7 +1769,7 @@ async function load() {
       previewSample = true;
       const sample = buildPreview();
       if (gen !== loadGen) return;
-      ingest(sample.routeRows, sample.curveRows, sample.moverRows, sample.ws, [], sample.latest);
+      ingest(sample.routeRows, sample.curveRows, sample.moverRows, sample.ws, [], sample.latest, sample.tcPrints);
       return;
     }
     previewSample = false;
@@ -1359,7 +1777,7 @@ async function load() {
       previewSample = true;
       const sample = buildPreview();
       if (gen !== loadGen) return;
-      ingest(sample.routeRows, sample.curveRows, sample.moverRows, sample.ws, [], sample.latest);
+      ingest(sample.routeRows, sample.curveRows, sample.moverRows, sample.ws, [], sample.latest, sample.tcPrints);
       return;
     }
     const { data: { session } } = await sb.auth.getSession();
@@ -1368,7 +1786,7 @@ async function load() {
       previewSample = true;
       const sample = buildPreview();
       if (gen !== loadGen) return;
-      ingest(sample.routeRows, sample.curveRows, sample.moverRows, sample.ws, [], sample.latest);
+      ingest(sample.routeRows, sample.curveRows, sample.moverRows, sample.ws, [], sample.latest, sample.tcPrints);
       return;
     }
     const [routesRes, latestRes] = await Promise.all([
@@ -1404,7 +1822,7 @@ async function load() {
     if (gen !== loadGen) return;
     previewSample = true;
     const sample = buildPreview();
-    ingest(sample.routeRows, sample.curveRows, sample.moverRows, sample.ws, [], sample.latest);
+    ingest(sample.routeRows, sample.curveRows, sample.moverRows, sample.ws, [], sample.latest, sample.tcPrints);
   }
 }
 
@@ -1438,7 +1856,12 @@ gateRefresh.addEventListener('click', () => load());
 document.getElementById('viewSeg').addEventListener('click', (e) => {
   const btn = e.target.closest('[data-view]');
   if (!btn) return;
-  viewMode = btn.dataset.view;
+  const next = btn.dataset.view;
+  if (next === viewMode) return;
+  const hash = decodeURIComponent((location.hash || '').replace(/^#/, ''));
+  viewMode = next;
+  if (next !== 'tc' && /^tc-/.test(hash)) location.hash = '';
+  else if (next === 'tc' && hash && !/^tc-/.test(hash)) location.hash = '';
   render();
 });
 document.getElementById('chgSeg').addEventListener('click', (e) => {
@@ -1487,10 +1910,24 @@ tableScroll.addEventListener('mouseover', (e) => {
 });
 tableScroll.addEventListener('mouseleave', () => paintCol(-1, null));
 tableScroll.addEventListener('click', (e) => {
+  const head = e.target.closest('.ffa-card-head[data-tc-class]');
+  if (head) {
+    if (app.classList.contains('has-route')) return;
+    openCode('tc-' + head.getAttribute('data-tc-class'));
+    e.stopPropagation();
+    return;
+  }
   const row = e.target.closest('tr.route');
   if (!row || app.classList.contains('has-route')) return;
   openCode(row.getAttribute('data-code'));
   e.stopPropagation();
+});
+tableScroll.addEventListener('keydown', (e) => {
+  if (e.key !== 'Enter' && e.key !== ' ') return;
+  const head = e.target.closest('.ffa-card-head[data-tc-class]');
+  if (!head || app.classList.contains('has-route')) return;
+  openCode('tc-' + head.getAttribute('data-tc-class'));
+  e.preventDefault();
 });
 app.addEventListener('click', (e) => {
   if (!app.classList.contains('has-route')) return;
@@ -1504,7 +1941,21 @@ detailPane.addEventListener('click', (e) => {
   }
   if (e.target.closest('#csvBtn')) {
     const code = selectedCode();
-    if (code) downloadCsv(code);
+    const klass = tcClassCode(code);
+    if (klass) downloadTcCsv(klass);
+    else if (code) downloadCsv(code);
+    return;
+  }
+  const tcTenorBtn = e.target.closest('[data-tc-tenor]');
+  if (tcTenorBtn) {
+    tcTenor = tcTenorBtn.getAttribute('data-tc-tenor');
+    renderDetail();
+    return;
+  }
+  const tcRangeBtn = e.target.closest('[data-tc-range]');
+  if (tcRangeBtn) {
+    tcRange = tcRangeBtn.getAttribute('data-tc-range');
+    renderDetail();
     return;
   }
   const align = e.target.closest('#detailAlign [data-align]');
@@ -1523,6 +1974,7 @@ detailPane.addEventListener('click', (e) => {
 if (window.parent !== window) {
   window.parent.postMessage({ type: 'arctium-ffa-ready' }, '*');
 }
+if (tcClassCode(decodeURIComponent((location.hash || '').replace(/^#/, '')))) viewMode = 'tc';
 load();
 </script>
 </body>
