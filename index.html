@@ -7930,6 +7930,22 @@ function dashTcRender(byCode, dateLabel) {
   });
 }
 
+async function dashTcFetchRows() {
+  const url = String(sb.supabaseUrl).replace(/\/$/, '') + '/rest/v1/widget_tc?select=code,latest,prev,print_date';
+  const key = sb.supabaseKey;
+  const res = await fetch(url, {
+    headers: {
+      apikey: key,
+      Authorization: 'Bearer ' + key,
+      Accept: 'application/json'
+    }
+  });
+  if (!res.ok) throw new Error('widget_tc ' + res.status);
+  const data = await res.json();
+  if (!Array.isArray(data)) throw new Error('widget_tc');
+  return data;
+}
+
 async function dashTcRatesInit() {
   const tbody = document.getElementById('dashTcTbody');
   const errEl = document.getElementById('dashTcErr');
@@ -7939,23 +7955,23 @@ async function dashTcRatesInit() {
     errEl.hidden = true;
     errEl.textContent = '';
   }
-  const { data, error } = await sb.from('widget_tc').select('code,latest,prev,print_date');
-  if (error) {
+  try {
+    const data = await dashTcFetchRows();
+    const byCode = {};
+    let latestDate = '';
+    data.forEach(row => {
+      if (!row || !row.code) return;
+      byCode[String(row.code).toUpperCase()] = row;
+      const date = row.print_date ? String(row.print_date) : '';
+      if (date > latestDate) latestDate = date;
+    });
+    dashTcRender(byCode, dashTcFmtDate(latestDate));
+  } catch (_) {
     if (errEl) {
       errEl.hidden = false;
       errEl.textContent = 'Could not load timecharter rates.';
     }
-    return;
   }
-  const byCode = {};
-  let latestDate = '';
-  (data || []).forEach(row => {
-    if (!row || !row.code) return;
-    byCode[String(row.code).toUpperCase()] = row;
-    const date = row.print_date ? String(row.print_date) : '';
-    if (date > latestDate) latestDate = date;
-  });
-  dashTcRender(byCode, dashTcFmtDate(latestDate));
 }
 
 const DASH_FFA_ROUTES = [
