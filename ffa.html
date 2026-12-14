@@ -40,6 +40,7 @@
     --up: #78b8a8;
     --down: #b87878;
     --amber: #b89858;
+    --green: #88b878;
   }
 
   html[data-ui-theme="light"] {
@@ -379,6 +380,78 @@
   table.ffa tr.tc-premium td { color: var(--text-muted); }
   #tcTenorSeg, #tcRangeSeg { flex-wrap: wrap; max-width: 100%; }
   #tcRangeSeg { margin-top: 0.55rem; }
+  body.tc-embed h1,
+  body.tc-embed .controls,
+  body.tc-embed #boardNote { display: none !important; }
+  body.tc-embed .page-head { padding-top: 0.85rem; }
+  .chart-card { margin-bottom: 0; width: 100%; min-width: 0; max-width: 100%; }
+  .chart-heat-scroll, .chart-contract-scroll { max-width: 100%; min-width: 0; }
+  .chart-heat-scroll { max-height: none; }
+  .chart-heat-tables { display: flex; flex-direction: column; gap: 16px; }
+  .chart-heat-block .ffa-card-head { margin-bottom: 8px; }
+  .chart-card .card-title { color: var(--text); letter-spacing: 0.12em; }
+  .chart-route-label {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 6px;
+    margin: 0 0 0.85rem;
+    color: var(--text-muted);
+    font-size: 10px;
+    letter-spacing: 0.12em;
+    text-transform: uppercase;
+  }
+  select.chart-route {
+    background: var(--surface);
+    color: var(--text);
+    border: 1px solid var(--accent);
+    border-radius: 4px;
+    height: 40px;
+    min-width: min(100%, 420px);
+    padding: 0 10px;
+    font-size: 13px;
+    letter-spacing: 0.02em;
+    text-transform: none;
+  }
+  @media (max-width: 899px) {
+    select.chart-route { font-size: 16px; width: 100%; }
+  }
+  .chart-svg-host { width: 100%; min-height: 260px; }
+  .chart-svg-host svg { display: block; width: 100%; height: auto; }
+  table.ffa td.hm-cell { cursor: pointer; color: var(--text); }
+  table.ffa td.hm-ref { box-shadow: inset 0 0 0 1px var(--accent); }
+  .chart-legend {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 10px 16px;
+    align-items: center;
+    margin-top: 0.75rem;
+    color: var(--text-muted);
+    font-size: 11px;
+    letter-spacing: 0.04em;
+  }
+  .chart-legend i {
+    display: inline-block;
+    width: 12px;
+    height: 12px;
+    margin-right: 6px;
+    vertical-align: -2px;
+    border-radius: 2px;
+  }
+  .chart-legend i.below { background: color-mix(in srgb, #b87878 45%, var(--surface)); }
+  .chart-legend i.above { background: color-mix(in srgb, #88b878 45%, var(--surface)); }
+  .chart-legend i.ref { box-shadow: inset 0 0 0 1px var(--accent); }
+  .chart-legend .showing { color: var(--accent); }
+  .chart-note {
+    width: 100%;
+    max-width: none;
+    margin-top: 0.85rem;
+    color: var(--text-muted);
+    font-size: 11px;
+    letter-spacing: 0.02em;
+    line-height: 1.45;
+  }
+  .chart-contract td.ref-cell { color: var(--text-muted); }
   .empty-state {
     display: flex;
     align-items: center;
@@ -405,30 +478,6 @@
       <h1>Tanker FFA</h1>
       <p class="sub" id="headMeta"></p>
     </header>
-    <div class="controls">
-      <div class="seg" id="viewSeg">
-        <button type="button" data-view="curve" class="active">Forward curve</button>
-        <button type="button" data-view="history">Date history</button>
-        <button type="button" data-view="tc">Time charter</button>
-      </div>
-      <div class="seg" id="chgSeg">
-        <button type="button" data-chg="pct" class="active">%</button>
-        <button type="button" data-chg="pts">Pts</button>
-      </div>
-      <div id="histControls" hidden>
-        <select class="tenor" id="tenorSelect" aria-label="Tenor"></select>
-        <div class="seg" id="rangeSeg">
-          <button type="button" data-range="1M">1M</button>
-          <button type="button" data-range="3M">3M</button>
-          <button type="button" data-range="All" class="active">All</button>
-        </div>
-        <div class="seg" id="alignSeg">
-          <button type="button" data-align="rolling" class="active">Rolling tenor</button>
-          <button type="button" data-align="fixed">Fixed contract</button>
-        </div>
-      </div>
-    </div>
-    <p class="note" id="boardNote" style="padding: 0 1.1rem 0.45rem;">Day chg is the Baltic reported change.</p>
     <div class="table-scroll" id="tableScroll"></div>
     <p class="foot" id="boardFoot">Baltic Exchange FFA assessments via BRS</p>
   </section>
@@ -494,6 +543,10 @@ function isOfflineShell() {
   }
 }
 
+function isTcEmbed() {
+  return new URLSearchParams(location.search).get('view') === 'tc';
+}
+
 function isLocalPreview() {
   if (isOfflineShell()) return true;
   if (new URLSearchParams(location.search).has('preview')) return true;
@@ -524,7 +577,7 @@ let movers = [];
 let wsByProduct = {};
 let spotByProduct = {};
 let latestDate = null;
-let viewMode = 'curve';
+let viewMode = 'charts';
 let changeMode = 'pct';
 let histTenor = '+1_M';
 let histRange = 'All';
@@ -543,6 +596,18 @@ let tcLoaded = false;
 let tcLoading = null;
 let tcTenor = '1Y';
 let tcRange = 'All';
+let chartRef = 'BALMO';
+let chartDisplay = 'pct';
+let chartRoute = 'TD3';
+let historyLoaded = false;
+let historyLoading = null;
+let chartObserver = null;
+let chartDrawWidth = 0;
+let opsBlocked = false;
+
+const CHART_TENORS = ['BALMO', 'CURMON', '+1_M', '+2_M', '+3_M', '+4_M', '+5_M', '+1Q', '+2Q', '+3Q', '+4Q', '+5Q', '+1CAL', '+2CAL', '+3CAL', '+4CAL'];
+const CHART_LINE_TENORS = ['BALMO', '+1_M', '+2_M', '+3_M', '+4_M', '+5_M', '+3Q', '+4Q', '+5Q', '+2CAL', '+3CAL', '+4CAL'];
+const CHART_DISPLAYS = ['pct', 'value', 'diff'];
 
 const TC_CLASSES = [
   { code: 'VLCC', label: 'VLCC' },
@@ -888,14 +953,14 @@ function syncControls() {
   document.querySelectorAll('#chgSeg [data-chg]').forEach((btn) => btn.classList.toggle('active', btn.dataset.chg === changeMode));
   document.querySelectorAll('#rangeSeg [data-range]').forEach((btn) => btn.classList.toggle('active', btn.dataset.range === histRange));
   document.querySelectorAll('#alignSeg [data-align]').forEach((btn) => btn.classList.toggle('active', btn.dataset.align === alignMode));
-  histControls.hidden = viewMode !== 'history';
+  if (histControls) histControls.hidden = viewMode !== 'history';
   const chgSeg = document.getElementById('chgSeg');
-  if (chgSeg) chgSeg.hidden = viewMode === 'tc';
+  if (chgSeg) chgSeg.hidden = viewMode === 'tc' || viewMode === 'charts';
   const note = document.getElementById('boardNote');
-  if (note) note.hidden = viewMode === 'tc';
+  if (note) note.hidden = viewMode === 'tc' || viewMode === 'charts';
   const foot = document.getElementById('boardFoot');
   if (foot) foot.textContent = viewMode === 'tc' ? 'Braemar period rates, $/day' : 'Baltic Exchange FFA assessments via BRS';
-  if (tenorSelect.value !== histTenor) tenorSelect.value = histTenor;
+  if (tenorSelect && tenorSelect.value !== histTenor) tenorSelect.value = histTenor;
 }
 
 function cssColor(name, fallback) {
@@ -1510,9 +1575,299 @@ async function renderDetail() {
   }
 }
 
+function chartRoutes() {
+  const rank = { Dirty: 0, Clean: 1 };
+  return routes.filter((route) => route.code !== 'TD25x').slice().sort((a, b) => {
+    const seg = (rank[a.segment] ?? 2) - (rank[b.segment] ?? 2);
+    if (seg) return seg;
+    const aMissing = a.size_kt == null;
+    const bMissing = b.size_kt == null;
+    if (aMissing !== bMissing) return aMissing ? 1 : -1;
+    if (a.size_kt !== b.size_kt) return b.size_kt - a.size_kt;
+    return (a.sort_order || 0) - (b.sort_order || 0) || a.code.localeCompare(b.code);
+  });
+}
+
+function latestCurveRow(product, tenor) {
+  return curves.find((row) => row.product === product && row.tenor === tenor && row.assess_date === latestDate) || null;
+}
+
+function chartColumns() {
+  const list = chartRoutes();
+  return CHART_TENORS.filter((tenor) => list.some((route) => latestCurveRow(route.code, tenor)));
+}
+
+function chartTenorLabel(tenor) {
+  const row = curves.find((item) => item.tenor === tenor && item.assess_date === latestDate && item.period_label && item.product !== 'TD25x');
+  const raw = (row && row.period_label) || (latestDate ? periodMeta(latestDate, tenor).period_label : tenor);
+  if (tenor === 'BALMO' || tenor === 'CURMON') {
+    const month = String(raw).split(/\s+/)[0] || raw;
+    return tenor + ' ' + month;
+  }
+  return raw;
+}
+
+function fmtChartNum(v, decimals) {
+  const n = num(v);
+  if (n == null) return '—';
+  return n.toLocaleString('en-US', { minimumFractionDigits: decimals, maximumFractionDigits: decimals });
+}
+
+function fmt1Signed(v) {
+  const n = num(v);
+  if (n == null) return '—';
+  const body = Math.abs(n).toLocaleString('en-US', { minimumFractionDigits: 1, maximumFractionDigits: 1 });
+  if (n > 0) return '+' + body;
+  if (n < 0) return '-' + body;
+  return body;
+}
+
+function fmtPct0(v) {
+  const n = num(v);
+  if (n == null) return '—';
+  const rounded = Math.round(n);
+  if (rounded > 0) return '+' + rounded + '%';
+  if (rounded < 0) return '-' + rounded + '%';
+  return '0%';
+}
+
+function chartDisplayLabel() {
+  if (chartDisplay === 'value') return '$/t value';
+  if (chartDisplay === 'diff') return '$/t difference';
+  return '%';
+}
+
+function heatMix(pct) {
+  if (pct == null || pct === 0) return '';
+  const mag = Math.min(Math.abs(pct) / 80, 1);
+  const amount = Math.round((0.10 + mag * 0.60) * 1000) / 10;
+  const color = pct < 0 ? '#b87878' : '#88b878';
+  return 'background:color-mix(in srgb, ' + color + ' ' + amount + '%, var(--surface))';
+}
+
+function syncChartRouteFromHash() {
+  const list = chartRoutes();
+  const hashed = decodeURIComponent((location.hash || '').replace(/^#/, ''));
+  if (hashed && list.some((route) => route.code === hashed)) {
+    chartRoute = hashed;
+    return;
+  }
+  if (!list.some((route) => route.code === chartRoute)) {
+    chartRoute = list.some((route) => route.code === 'TD3') ? 'TD3' : (list[0] ? list[0].code : '');
+  }
+}
+
+function chartOptionLabel(route) {
+  const klass = route.vessel_class && route.vessel_class !== 'Unknown' ? route.vessel_class : '';
+  return [route.code, klass, shortName(route)].filter(Boolean).join('  ');
+}
+
+function heatCell(route, tenor, label) {
+  const row = latestCurveRow(route.code, tenor);
+  const value = row ? num(row.value) : null;
+  const refRow = latestCurveRow(route.code, chartRef);
+  const ref = refRow ? num(refRow.value) : null;
+  const isRef = tenor === chartRef;
+  if (value == null || (ref == null && !isRef)) return '<td></td>';
+  const pct = !isRef && ref ? ((value - ref) / ref) * 100 : null;
+  const title = route.code + ' · ' + label + ' · ' + fmtChartNum(value, 1) + ' · ref ' + (ref == null ? '—' : fmtChartNum(ref, 1)) + ' · ' + (ref == null ? '—' : fmt1Signed(value - ref));
+  let text = fmtChartNum(value, 1);
+  if (!isRef && ref != null) {
+    if (chartDisplay === 'pct') text = ref ? fmtPct0(pct) : '—';
+    else if (chartDisplay === 'diff') text = fmt1Signed(value - ref);
+  }
+  const style = !isRef && pct != null ? heatMix(pct) : '';
+  const cls = 'hm-cell' + (isRef ? ' hm-ref' : '');
+  return '<td class="' + cls + '" data-chart-cycle title="' + escapeHtml(title) + '"' + (style ? ' style="' + style + '"' : '') + '>' + escapeHtml(text) + '</td>';
+}
+
+function heatCard() {
+  const cols = chartColumns();
+  const date = fmtDate(latestDate);
+  const head = '<th class="sticky">Route</th>' + cols.map((tenor) => '<th>' + escapeHtml(chartTenorLabel(tenor)) + '</th>').join('');
+  const groups = [];
+  chartRoutes().forEach((route) => {
+    const seg = route.segment || 'Other';
+    let group = groups.find((item) => item.seg === seg);
+    if (!group) {
+      group = { seg: seg, rows: [] };
+      groups.push(group);
+    }
+    group.rows.push(route);
+  });
+  const tables = groups.map((group) => {
+    const body = group.rows.map((route) => {
+      const mark = route.verified === false ? '<span class="unverified">unverified</span>' : '';
+      const cells = cols.map((tenor) => heatCell(route, tenor, chartTenorLabel(tenor))).join('');
+      return '<tr><td class="sticky"><div class="route-code">' + escapeHtml(route.code) + mark + '</div></td>' + cells + '</tr>';
+    }).join('');
+    return '<div class="chart-heat-block"><div class="ffa-card-head">' + escapeHtml(group.seg) + '</div><div class="ffa-card-scroll chart-heat-scroll"><table class="ffa" aria-label="' + escapeHtml(group.seg) + ' heatmap"><thead><tr>' + head + '</tr></thead><tbody>' + body + '</tbody></table></div></div>';
+  }).join('');
+  const refBtns = ['BALMO', 'CURMON'].map((ref) => {
+    return '<button type="button" data-chart-ref="' + ref + '"' + (chartRef === ref ? ' class="active"' : '') + '>vs ' + ref + '</button>';
+  }).join('');
+  const legend = '<div class="chart-legend"><span><i class="below"></i>Below reference</span><span><i class="above"></i>Above reference</span><span><i class="ref"></i>Reference in $/t</span><span class="showing">Showing: ' + escapeHtml(chartDisplayLabel()) + ' · click any cell to switch</span></div>';
+  if (!cols.length) {
+    return '<section class="card chart-card"><div class="card-head"><div class="card-title">Heatmap · ' + escapeHtml(date) + '</div></div><div class="empty-state">No assessment</div></section>';
+  }
+  return '<section class="card chart-card"><div class="card-head"><div class="card-title">Heatmap · ' + escapeHtml(date) + '</div><div class="seg">' + refBtns + '</div></div><div class="chart-heat-tables">' + tables + '</div>' + legend + '</section>';
+}
+
+function chartContractCell(code, tenor, kind) {
+  const row = latestCurveRow(code, tenor);
+  const value = row ? num(row.value) : null;
+  if (value == null) return '<td></td>';
+  if (kind === 'price') return '<td>' + escapeHtml(fmtChartNum(value, 1)) + '</td>';
+  const refName = kind === 'balmo' ? 'BALMO' : 'CURMON';
+  if (tenor === refName) return '<td class="ref-cell">ref</td>';
+  const refRow = latestCurveRow(code, refName);
+  const ref = refRow ? num(refRow.value) : null;
+  if (ref == null) return '<td></td>';
+  const diff = value - ref;
+  return '<td class="' + tone(diff) + '">' + escapeHtml(fmt1Signed(diff)) + '</td>';
+}
+
+function curveTable(code) {
+  const cols = chartColumns();
+  const head = '<th class="sticky"></th>' + cols.map((tenor) => '<th>' + escapeHtml(chartTenorLabel(tenor)) + '</th>').join('');
+  const price = cols.map((tenor) => chartContractCell(code, tenor, 'price')).join('');
+  const balmo = cols.map((tenor) => chartContractCell(code, tenor, 'balmo')).join('');
+  const curmon = cols.map((tenor) => chartContractCell(code, tenor, 'curmon')).join('');
+  return '<div class="ffa-card-scroll chart-contract-scroll"><table class="ffa chart-contract"><thead><tr>' + head + '</tr></thead><tbody><tr><td class="sticky">Price</td>' + price + '</tr><tr><td class="sticky">vs BALMO</td>' + balmo + '</tr><tr><td class="sticky">vs CURMON</td>' + curmon + '</tr></tbody></table></div>';
+}
+
+function curveCard() {
+  const list = chartRoutes();
+  const date = fmtDate(latestDate);
+  const groups = [];
+  list.forEach((route) => {
+    const seg = route.segment || 'Other';
+    let group = groups.find((item) => item.seg === seg);
+    if (!group) {
+      group = { seg: seg, options: [] };
+      groups.push(group);
+    }
+    group.options.push('<option value="' + escapeHtml(route.code) + '"' + (route.code === chartRoute ? ' selected' : '') + '>' + escapeHtml(chartOptionLabel(route)) + '</option>');
+  });
+  const select = '<label class="chart-route-label" for="chartRoute">Route<select class="chart-route" id="chartRoute">' + groups.map((group) => '<optgroup label="' + escapeHtml(group.seg) + '">' + group.options.join('') + '</optgroup>').join('') + '</select></label>';
+  const legend = '<div class="legend"><span><i style="background:#88b878"></i>Curve (' + escapeHtml(date) + ')</span><span><i style="background:#b87878"></i>BALMO</span><span><i style="background:#7898b8"></i>CURMON</span></div>';
+  const note = '<p class="chart-note">Green: today\'s curve, one point per period with no overlaps. Red: BALMO level. Blue: CURMON level. The gap between green and each flat line is how far every contract sits from the front. Exact $/t gaps are in the table above.</p>';
+  return '<section class="card chart-card"><div class="card-head"><div class="card-title">Route curve · ' + escapeHtml(date) + '</div></div>' + select + '<div class="chart-svg-host" id="chartSvgHost"></div>' + legend + curveTable(chartRoute) + note + '</section>';
+}
+
+function drawRouteChart() {
+  const host = document.getElementById('chartSvgHost');
+  if (!host) return;
+  const width = Math.round(host.clientWidth || 0);
+  if (!width) return;
+  if (width === chartDrawWidth && host.querySelector('svg')) return;
+  chartDrawWidth = width;
+  const narrow = width < 720;
+  const height = narrow ? 280 : 340;
+  const code = chartRoute;
+  const points = CHART_LINE_TENORS.map((tenor) => {
+    const row = latestCurveRow(code, tenor);
+    return row && num(row.value) != null ? { tenor: tenor, label: chartTenorLabel(tenor), value: num(row.value) } : null;
+  }).filter(Boolean);
+  const balmo = latestCurveRow(code, 'BALMO');
+  const curmon = latestCurveRow(code, 'CURMON');
+  const balmoVal = balmo ? num(balmo.value) : null;
+  const curmonVal = curmon ? num(curmon.value) : null;
+  const vals = points.map((point) => point.value);
+  if (balmoVal != null) vals.push(balmoVal);
+  if (curmonVal != null) vals.push(curmonVal);
+  if (!vals.length) {
+    host.innerHTML = '<div class="chart-empty">No assessment</div>';
+    return;
+  }
+  const padL = 46;
+  const padR = narrow ? 78 : 108;
+  const padT = 26;
+  const padB = 42;
+  const minV = Math.min.apply(null, vals);
+  const maxV = Math.max.apply(null, vals);
+  const span = maxV - minV || Math.max(Math.abs(maxV) * 0.08, 1);
+  const yMin = minV - span * 0.12;
+  const yMax = maxV + span * 0.18;
+  const plotW = Math.max(width - padL - padR, 20);
+  const plotH = height - padT - padB;
+  const xAt = (i) => points.length <= 1 ? padL + plotW / 2 : padL + (i / (points.length - 1)) * plotW;
+  const yAt = (v) => padT + ((yMax - v) / (yMax - yMin)) * plotH;
+  const axis = cssColor('--text-muted', '#949a94');
+  const grid = cssColor('--border', '#252825');
+  const text = cssColor('--text', '#e8ede8');
+  const decimals = narrow ? 0 : 1;
+  let marks = '';
+  for (let t = 0; t < 4; t += 1) {
+    const v = yMin + ((yMax - yMin) * t) / 3;
+    const y = yAt(v);
+    marks += '<line x1="' + padL + '" y1="' + y.toFixed(1) + '" x2="' + (padL + plotW) + '" y2="' + y.toFixed(1) + '" stroke="' + grid + '" stroke-width="1"></line>';
+    marks += '<text x="' + (padL - 6) + '" y="' + (y + 3).toFixed(1) + '" fill="' + axis + '" font-size="10" text-anchor="end">' + escapeHtml(fmtChartNum(v, 0)) + '</text>';
+  }
+  function flatLine(value, color, name) {
+    if (value == null) return '';
+    const y = yAt(value);
+    const label = name + ' ' + fmtChartNum(value, 1);
+    return '<line x1="' + padL + '" y1="' + y.toFixed(1) + '" x2="' + (padL + plotW) + '" y2="' + y.toFixed(1) + '" stroke="' + color + '" stroke-width="1.5"></line><text x="' + (padL + plotW + 6) + '" y="' + (y + 3).toFixed(1) + '" fill="' + color + '" font-size="10">' + escapeHtml(label) + '</text>';
+  }
+  let flats = flatLine(balmoVal, '#b87878', 'BALMO') + flatLine(curmonVal, '#7898b8', 'CURMON');
+  if (balmoVal != null && curmonVal != null && Math.abs(yAt(balmoVal) - yAt(curmonVal)) < 12) {
+    flats = flatLine(balmoVal, '#b87878', 'BALMO').replace('y="' + (yAt(balmoVal) + 3).toFixed(1) + '"', 'y="' + (yAt(balmoVal) - 2).toFixed(1) + '"');
+    flats += flatLine(curmonVal, '#7898b8', 'CURMON').replace('y="' + (yAt(curmonVal) + 3).toFixed(1) + '"', 'y="' + (yAt(curmonVal) + 10).toFixed(1) + '"');
+  }
+  const coords = points.map((point, i) => xAt(i).toFixed(1) + ',' + yAt(point.value).toFixed(1)).join(' ');
+  let dots = '';
+  points.forEach((point, i) => {
+    const x = xAt(i);
+    const y = yAt(point.value);
+    dots += '<circle cx="' + x.toFixed(1) + '" cy="' + y.toFixed(1) + '" r="3.2" fill="#88b878"></circle>';
+    dots += '<text x="' + x.toFixed(1) + '" y="' + (y - 8).toFixed(1) + '" fill="' + text + '" font-size="10" text-anchor="middle">' + escapeHtml(fmtChartNum(point.value, decimals)) + '</text>';
+    if (!narrow || i % 2 === 0) {
+      dots += '<text x="' + x.toFixed(1) + '" y="' + (height - 16) + '" fill="' + axis + '" font-size="10" text-anchor="middle">' + escapeHtml(point.label) + '</text>';
+    }
+  });
+  const line = points.length ? '<polyline fill="none" stroke="#88b878" stroke-width="2.5" points="' + coords + '"></polyline>' : '';
+  host.innerHTML = '<svg viewBox="0 0 ' + width + ' ' + height + '" width="' + width + '" height="' + height + '" role="img" aria-label="' + escapeHtml((code || 'Route') + ' curve versus BALMO and CURMON') + '">' + marks + flats + line + dots + '</svg>';
+}
+
+function renderCharts() {
+  const board = tableScroll.closest('.board');
+  const heatLefts = [...document.querySelectorAll('.chart-heat-scroll')].map((el) => el.scrollLeft);
+  const contractScroll = document.querySelector('.chart-contract-scroll');
+  const contractLeft = contractScroll ? contractScroll.scrollLeft : 0;
+  const boardTop = board ? board.scrollTop : 0;
+  chartDrawWidth = 0;
+  if (chartObserver) chartObserver.disconnect();
+  chartObserver = null;
+  syncChartRouteFromHash();
+  hotCol = -1;
+  hotTable = null;
+  tableScroll.innerHTML = heatCard() + curveCard();
+  document.querySelectorAll('.chart-heat-scroll').forEach((el, i) => { el.scrollLeft = heatLefts[i] || 0; });
+  const contract = document.querySelector('.chart-contract-scroll');
+  if (contract) contract.scrollLeft = contractLeft;
+  if (board) board.scrollTop = boardTop;
+  drawRouteChart();
+  const host = document.getElementById('chartSvgHost');
+  if (host && window.ResizeObserver) {
+    chartObserver = new ResizeObserver(() => drawRouteChart());
+    chartObserver.observe(host);
+  }
+}
+
 function render() {
   renderHead();
   syncControls();
+  if (viewMode !== 'charts' && chartObserver) {
+    chartObserver.disconnect();
+    chartObserver = null;
+  }
+  if (viewMode === 'charts') {
+    renderCharts();
+    app.classList.remove('has-route');
+    detailPane.innerHTML = '';
+    return;
+  }
   if (viewMode === 'tc') renderTcBoard();
   else renderTable();
   renderDetail();
@@ -1743,16 +2098,18 @@ function ingest(routeRows, curveRows, moverRows, wsMap, spotRows, latest, tcRows
   render();
 }
 
-async function fetchCurves(since) {
+async function fetchCurvePage(filter) {
   const pageSize = 1000;
   const rows = [];
   for (let from = 0; from < 200000; from += pageSize) {
-    const { data, error } = await sb.from('fwd_curves')
+    let query = sb.from('fwd_curves')
       .select('assess_date,product,unit,period_type,period_start,period_label,tenor,value,change')
       .eq('kind', 'wet_ffa')
-      .eq('unit', '$/t')
-      .gte('assess_date', since)
-      .order('assess_date', { ascending: true })
+      .eq('unit', '$/t');
+    query = filter(query);
+    const { data, error } = await query
+      .order('product', { ascending: true })
+      .order('tenor', { ascending: true })
       .range(from, from + pageSize - 1);
     if (error) throw error;
     rows.push(...(data || []));
@@ -1761,8 +2118,64 @@ async function fetchCurves(since) {
   return rows;
 }
 
+function fetchCurves(since) {
+  return fetchCurvePage((query) => query.gte('assess_date', since));
+}
+
+function fetchCurvesOn(date) {
+  return fetchCurvePage((query) => query.eq('assess_date', date));
+}
+
+function mapCurveRows(rows) {
+  return (rows || []).map((row) => ({
+    assess_date: row.assess_date,
+    product: row.product,
+    unit: row.unit,
+    period_type: row.period_type,
+    period_start: row.period_start,
+    period_label: row.period_label,
+    tenor: row.tenor,
+    value: num(row.value),
+    change: num(row.change)
+  }));
+}
+
+async function sessionIsOps(session) {
+  const email = String((session.user && session.user.email) || '').toLowerCase();
+  if (email.startsWith('ops@')) return true;
+  const { data, error } = await sb.from('profiles').select('role').eq('id', session.user.id).maybeSingle();
+  if (error || !data) return false;
+  return String(data.role || '').toLowerCase() === 'ops';
+}
+
+function blockOps() {
+  opsBlocked = true;
+  loadGen += 1;
+  curves = [];
+  routes = [];
+  showGate('Admin access only', false);
+}
+
+async function ensureCurveHistory() {
+  if (previewSample || !sb || !latestDate || historyLoaded || opsBlocked) return;
+  if (historyLoading) return historyLoading;
+  const gen = loadGen;
+  historyLoading = (async () => {
+    const rows = await fetchCurves(addDays(latestDate, -120));
+    if (gen !== loadGen) return;
+    curves = mapCurveRows(rows);
+    historyLoaded = true;
+  })().finally(() => { historyLoading = null; });
+  return historyLoading;
+}
+
 async function load() {
   const gen = ++loadGen;
+  historyLoaded = false;
+  if (opsBlocked) {
+    showGate('Admin access only', false);
+    return;
+  }
   if (status !== 'ready') showGate('Loading…', false);
   try {
     if (isLocalPreview()) {
@@ -1789,6 +2202,18 @@ async function load() {
       ingest(sample.routeRows, sample.curveRows, sample.moverRows, sample.ws, [], sample.latest, sample.tcPrints);
       return;
     }
+    if (await sessionIsOps(session)) {
+      if (gen !== loadGen) return;
+      blockOps();
+      return;
+    }
+    if (isTcEmbed()) {
+      await ensureTcPrints();
+      if (gen !== loadGen) return;
+      showApp();
+      render();
+      return;
+    }
     const [routesRes, latestRes] = await Promise.all([
       sb.from('ffa_routes').select('code,name,segment,vessel_class,size_kt,sort_order,pinned,verified,spot_code').order('sort_order'),
       sb.from('fwd_curves').select('assess_date').eq('kind', 'wet_ffa').eq('unit', '$/t').order('assess_date', { ascending: false }).limit(1)
@@ -1801,9 +2226,8 @@ async function load() {
       ingest(routesRes.data || [], [], [], {}, [], null);
       return;
     }
-    const since = addDays(latest, -120);
     const [curveRows, moverRes, wsRes, spotRes] = await Promise.all([
-      fetchCurves(since),
+      fetchCurvesOn(latest),
       sb.rpc('ffa_top_movers', { p_date: latest, p_n: 5, p_unit: '$/t' }),
       sb.from('fwd_curves_latest').select('product,tenor,value,change,unit').eq('unit', 'WS'),
       sb.from('ffa_spot_latest').select('product,spot_code,print_date,value,unit')
@@ -1829,7 +2253,19 @@ async function load() {
 function receiveUiState(data) {
   if (!data || data.type !== 'arctium-ui') return;
   document.documentElement.setAttribute('data-ui-theme', data.theme === 'light' ? 'light' : 'dark');
-  if (status === 'ready') renderDetail();
+  if (data.isOps) {
+    blockOps();
+    return;
+  }
+  if (opsBlocked) {
+    opsBlocked = false;
+    load();
+    return;
+  }
+  if (status === 'ready' && viewMode === 'charts') {
+    chartDrawWidth = 0;
+    drawRouteChart();
+  } else if (status === 'ready') renderDetail();
 }
 
 try {
@@ -1839,53 +2275,26 @@ try {
   }
 } catch (_) {}
 
-TENORS.forEach((pair) => {
-  const opt = document.createElement('option');
-  opt.value = pair[1];
-  opt.textContent = pair[0];
-  tenorSelect.appendChild(opt);
-});
-tenorSelect.value = histTenor;
+if (tenorSelect) {
+  TENORS.forEach((pair) => {
+    const opt = document.createElement('option');
+    opt.value = pair[1];
+    opt.textContent = pair[0];
+    tenorSelect.appendChild(opt);
+  });
+  tenorSelect.value = histTenor;
+}
 
 window.addEventListener('message', (e) => receiveUiState(e.data));
 window.addEventListener('hashchange', () => {
   if (status !== 'ready') return;
+  if (viewMode === 'charts') {
+    renderCharts();
+    return;
+  }
   renderDetail();
 });
 gateRefresh.addEventListener('click', () => load());
-document.getElementById('viewSeg').addEventListener('click', (e) => {
-  const btn = e.target.closest('[data-view]');
-  if (!btn) return;
-  const next = btn.dataset.view;
-  if (next === viewMode) return;
-  const hash = decodeURIComponent((location.hash || '').replace(/^#/, ''));
-  viewMode = next;
-  if (next !== 'tc' && /^tc-/.test(hash)) location.hash = '';
-  else if (next === 'tc' && hash && !/^tc-/.test(hash)) location.hash = '';
-  render();
-});
-document.getElementById('chgSeg').addEventListener('click', (e) => {
-  const btn = e.target.closest('[data-chg]');
-  if (!btn) return;
-  changeMode = btn.dataset.chg;
-  render();
-});
-document.getElementById('rangeSeg').addEventListener('click', (e) => {
-  const btn = e.target.closest('[data-range]');
-  if (!btn) return;
-  histRange = btn.dataset.range;
-  render();
-});
-document.getElementById('alignSeg').addEventListener('click', (e) => {
-  const btn = e.target.closest('[data-align]');
-  if (!btn) return;
-  alignMode = btn.dataset.align;
-  render();
-});
-tenorSelect.addEventListener('change', () => {
-  histTenor = tenorSelect.value;
-  renderTable();
-});
 let hotCol = -1;
 let hotTable = null;
 function paintCol(index, table) {
@@ -1909,7 +2318,25 @@ tableScroll.addEventListener('mouseover', (e) => {
   paintCol(cell.cellIndex, table);
 });
 tableScroll.addEventListener('mouseleave', () => paintCol(-1, null));
+tableScroll.addEventListener('change', (e) => {
+  if (e.target.id !== 'chartRoute') return;
+  chartRoute = e.target.value;
+  if (location.hash === '#' + chartRoute) renderCharts();
+  else location.hash = chartRoute;
+});
 tableScroll.addEventListener('click', (e) => {
+  const refBtn = e.target.closest('[data-chart-ref]');
+  if (refBtn) {
+    chartRef = refBtn.getAttribute('data-chart-ref') === 'CURMON' ? 'CURMON' : 'BALMO';
+    renderCharts();
+    return;
+  }
+  if (e.target.closest('[data-chart-cycle]')) {
+    const index = CHART_DISPLAYS.indexOf(chartDisplay);
+    chartDisplay = CHART_DISPLAYS[(index + 1) % CHART_DISPLAYS.length];
+    renderCharts();
+    return;
+  }
   const head = e.target.closest('.ffa-card-head[data-tc-class]');
   if (head) {
     if (app.classList.contains('has-route')) return;
@@ -1974,7 +2401,8 @@ detailPane.addEventListener('click', (e) => {
 if (window.parent !== window) {
   window.parent.postMessage({ type: 'arctium-ffa-ready' }, '*');
 }
-if (tcClassCode(decodeURIComponent((location.hash || '').replace(/^#/, '')))) viewMode = 'tc';
+if (isTcEmbed()) document.body.classList.add('tc-embed');
+if (isTcEmbed()) viewMode = 'tc';
 load();
 </script>
 </body>

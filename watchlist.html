@@ -396,9 +396,52 @@
     text-transform: uppercase;
   }
   .empty-list { padding: 24px 12px; color: var(--text-muted); text-align: center; }
+
+  .shell {
+    height: 100%;
+    min-height: 0;
+    display: flex;
+    flex-direction: column;
+  }
+  .mode-bar {
+    flex: none;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    padding: 0.75rem 1rem 0.65rem;
+    border-bottom: 1px solid var(--border);
+  }
+  .mode-pane {
+    flex: 1;
+    min-height: 0;
+  }
+  #listMode {
+    display: flex;
+    flex-direction: column;
+  }
+  .mode-pane[hidden] { display: none !important; }
+  #listMode > .gate,
+  #listMode > .app { flex: 1; min-height: 0; height: auto; }
+  #tcFrame {
+    display: block;
+    width: 100%;
+    height: 100%;
+    border: 0;
+    background: var(--bg);
+  }
 </style>
 </head>
 <body>
+<div class="shell">
+  <div class="mode-bar">
+    <div class="seg" id="boardSeg" role="tablist" aria-label="Watchlist view">
+      <button type="button" role="tab" data-board="list" class="active" aria-selected="true">Watchlist</button>
+      <button type="button" role="tab" data-board="tc" aria-selected="false">Time charter</button>
+    </div>
+    <button type="button" class="icon-btn" id="refreshBtn" aria-label="Refresh">Refresh</button>
+  </div>
+  <div class="mode-pane" id="listMode">
 <div class="gate" id="gate">
   <p id="gateMsg">Loading watchlist…</p>
   <button type="button" class="gate-btn" id="gateRefresh" hidden>Refresh</button>
@@ -406,16 +449,15 @@
 <div class="app" id="app" hidden>
   <aside class="list-pane" id="listPane">
     <div class="list-head">
-      <div class="title-row">
-        <h1>Watchlist</h1>
-        <button type="button" class="icon-btn" id="refreshBtn" aria-label="Refresh">Refresh</button>
-      </div>
       <p class="list-meta" id="listMeta"></p>
       <input class="search" id="search" type="search" placeholder="Search code, name, description" autocomplete="off">
     </div>
     <div class="list-scroll" id="listScroll"></div>
   </aside>
   <main class="detail-pane" id="detailPane"></main>
+</div>
+  </div>
+  <iframe class="mode-pane" id="tcFrame" hidden title="Time charter"></iframe>
 </div>
 <script>
 const SUPABASE_URL = 'https://hxwahnackweyozhragli.supabase.co';
@@ -1152,9 +1194,52 @@ window.__watchlistSetData = function (seriesRows, printRows) {
   ingest(seriesRows, printRows);
 };
 
+const BOARD_KEY = 'arctium_watchlist_board';
+const boardSeg = document.getElementById('boardSeg');
+const listMode = document.getElementById('listMode');
+const tcFrame = document.getElementById('tcFrame');
+const refreshBtn = document.getElementById('refreshBtn');
+let boardMode = 'list';
+
+function tcFrameSrc() {
+  const q = new URLSearchParams();
+  q.set('view', 'tc');
+  if (isLocalPreview()) q.set('preview', '1');
+  return 'ffa.html?' + q.toString();
+}
+
+function postTcTheme() {
+  if (!tcFrame.getAttribute('src') || !tcFrame.contentWindow) return;
+  tcFrame.contentWindow.postMessage({
+    type: 'arctium-ui',
+    theme: document.documentElement.getAttribute('data-ui-theme') || 'dark'
+  }, '*');
+}
+
+function setBoardMode(mode) {
+  boardMode = mode === 'tc' ? 'tc' : 'list';
+  try { sessionStorage.setItem(BOARD_KEY, boardMode); } catch (_) {}
+  boardSeg.querySelectorAll('[data-board]').forEach((btn) => {
+    const on = btn.getAttribute('data-board') === boardMode;
+    btn.classList.toggle('active', on);
+    btn.setAttribute('aria-selected', on ? 'true' : 'false');
+  });
+  listMode.hidden = boardMode !== 'list';
+  tcFrame.hidden = boardMode !== 'tc';
+  refreshBtn.hidden = boardMode === 'tc';
+  if (boardMode !== 'tc') return;
+  if (!tcFrame.getAttribute('src')) {
+    tcFrame.addEventListener('load', () => postTcTheme(), { once: true });
+    tcFrame.src = tcFrameSrc();
+    return;
+  }
+  postTcTheme();
+}
+
 function receiveUiState(data) {
   if (!data || data.type !== 'arctium-ui') return;
   document.documentElement.setAttribute('data-ui-theme', data.theme === 'light' ? 'light' : 'dark');
+  postTcTheme();
   if (status === 'ready') {
     keepDetailScroll = true;
     renderDetail();
@@ -1168,7 +1253,13 @@ try {
   }
 } catch (_) {}
 
-window.addEventListener('message', (e) => receiveUiState(e.data));
+window.addEventListener('message', (e) => {
+  if (e.data && e.data.type === 'arctium-ffa-ready') {
+    postTcTheme();
+    return;
+  }
+  receiveUiState(e.data);
+});
 window.addEventListener('hashchange', () => {
   if (status !== 'ready') return;
   const code = decodeURIComponent((location.hash || '').replace(/^#/, ''));
@@ -1185,7 +1276,12 @@ window.addEventListener('resize', () => {
   if (chartApi && el) chartApi.applyOptions({ width: el.clientWidth || 320 });
 });
 
-document.getElementById('refreshBtn').addEventListener('click', () => load());
+refreshBtn.addEventListener('click', () => load());
+boardSeg.addEventListener('click', (e) => {
+  const btn = e.target.closest('[data-board]');
+  if (!btn) return;
+  setBoardMode(btn.getAttribute('data-board'));
+});
 gateRefresh.addEventListener('click', () => load());
 search.addEventListener('input', () => {
   query = search.value;
@@ -1211,6 +1307,9 @@ detailPane.addEventListener('click', (e) => {
 if (window.parent !== window) {
   window.parent.postMessage({ type: 'arctium-watchlist-ready' }, '*');
 }
+try {
+  if (sessionStorage.getItem(BOARD_KEY) === 'tc') setBoardMode('tc');
+} catch (_) {}
 load();
 </script>
 </body>
