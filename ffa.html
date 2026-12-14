@@ -387,6 +387,8 @@
   .chart-card { margin-bottom: 0; width: 100%; min-width: 0; max-width: 100%; }
   .chart-heat-scroll, .chart-contract-scroll { max-width: 100%; min-width: 0; }
   .chart-heat-scroll { max-height: none; }
+  .chart-heat-scroll table.ffa th.sticky,
+  .chart-heat-scroll table.ffa td.sticky { min-width: 220px; width: 220px; }
   .chart-heat-tables { display: flex; flex-direction: column; gap: 16px; }
   .chart-heat-block .ffa-card-head { margin-bottom: 8px; }
   .chart-card .card-title { color: var(--text); letter-spacing: 0.12em; }
@@ -1627,7 +1629,7 @@ function fmtPct0(v) {
   if (n == null) return '—';
   const rounded = Math.round(n);
   if (rounded > 0) return '+' + rounded + '%';
-  if (rounded < 0) return '-' + rounded + '%';
+  if (rounded < 0) return '-' + Math.abs(rounded) + '%';
   return '0%';
 }
 
@@ -1697,9 +1699,8 @@ function heatCard() {
   });
   const tables = groups.map((group) => {
     const body = group.rows.map((route) => {
-      const mark = route.verified === false ? '<span class="unverified">unverified</span>' : '';
       const cells = cols.map((tenor) => heatCell(route, tenor, chartTenorLabel(tenor))).join('');
-      return '<tr><td class="sticky"><div class="route-code">' + escapeHtml(route.code) + mark + '</div></td>' + cells + '</tr>';
+      return '<tr>' + routeCell(route) + cells + '</tr>';
     }).join('');
     return '<div class="chart-heat-block"><div class="ffa-card-head">' + escapeHtml(group.seg) + '</div><div class="ffa-card-scroll chart-heat-scroll"><table class="ffa" aria-label="' + escapeHtml(group.seg) + ' heatmap"><thead><tr>' + head + '</tr></thead><tbody>' + body + '</tbody></table></div></div>';
   }).join('');
