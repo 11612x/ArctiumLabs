@@ -6323,6 +6323,72 @@ function livePosParseKplerAoa(aoa) {
   };
 }
 
+function livePosIndexToColLetters(index) {
+  let n = index + 1;
+  let s = '';
+  while (n > 0) {
+    const rem = (n - 1) % 26;
+    s = String.fromCharCode(65 + rem) + s;
+    n = Math.floor((n - 1) / 26);
+  }
+  return s;
+}
+
+/** FULL FLEET columns already pulled onto the KPLER sheet via formulas. */
+function livePosKplerReferencedFleetCols(wb) {
+  const used = new Set();
+  const sheet = wb.Sheets[LIVE_POS_KPLER_SHEET];
+  if (!sheet) return used;
+  const re = /FULL FLEET!\$?([A-Z]+)\$?\d+/i;
+  Object.keys(sheet).forEach(key => {
+    if (key[0] === '!') return;
+    const formula = sheet[key] && sheet[key].f;
+    if (!formula) return;
+    const match = re.exec(String(formula).replace(/'/g, ''));
+    if (match) used.add(match[1].toUpperCase());
+  });
+  return used;
+}
+
+/**
+ * Ships that exist on FULL FLEET but were not given a column on the KPLER sheet.
+ * Column A is the label, row 1 is the vessel code.
+ */
+function livePosFullFleetRowsMissingFromKpler(wb) {
+  const name = 'FULL FLEET';
+  if (!wb.SheetNames.includes(name)) return [];
+  const aoa = XLSX.utils.sheet_to_json(wb.Sheets[name], { header: 1, defval: null, raw: true });
+  if (!aoa.length) return [];
+  const used = livePosKplerReferencedFleetCols(wb);
+  const header = aoa[0] || [];
+  const fieldKeys = new Set(['Current Position', 'Port', 'ETA/Arrived', 'Condition', 'Operation', 'Charterer', 'Charter Type']);
+  const rows = [];
+  for (let col = 1; col < header.length; col++) {
+    if (used.has(livePosIndexToColLetters(col))) continue;
+    const rawCode = header[col];
+    if (rawCode === null || rawCode === undefined || rawCode === '') continue;
+    if (typeof rawCode !== 'string' && typeof rawCode !== 'number') continue;
+    const code = String(rawCode).trim();
+    if (!code) continue;
+    const row = { Vessel: code };
+    for (let r = 1; r < aoa.length; r++) {
+      const labelRaw = aoa[r] && aoa[r][0];
+      const label = labelRaw !== null && labelRaw !== undefined ? String(labelRaw).trim() : '';
+      if (!label) continue;
+      const norm = livePosNorm(label);
+      if (LIVE_POS_KPLER_EXCLUDED_LABELS.has(norm)) continue;
+      const key = norm === 'charterers' ? 'Charterer' : norm === 'charter' ? 'Charter Type' : label;
+      if (!fieldKeys.has(key)) continue;
+      row[key] = livePosFmtKplerCell(aoa[r][col]);
+    }
+    LIVE_POS_KPLER_COLUMN_ORDER.forEach(k => {
+      if (row[k] === undefined) row[k] = k === LIVE_POS_ETA_OPEN_COLUMN ? '' : '—';
+    });
+    rows.push(row);
+  }
+  return rows;
+}
+
 function livePosParseKplerWorkbook(wb) {
   if (!wb.SheetNames.includes(LIVE_POS_KPLER_SHEET)) {
     return {
@@ -6332,7 +6398,11 @@ function livePosParseKplerWorkbook(wb) {
   const sheet = wb.Sheets[LIVE_POS_KPLER_SHEET];
   const aoa = XLSX.utils.sheet_to_json(sheet, { header: 1, defval: null, raw: true });
   if (!aoa.length) return { error: 'The KPLER sheet is empty.' };
-  return livePosParseKplerAoa(aoa);
+  const parsed = livePosParseKplerAoa(aoa);
+  if (parsed.error) return parsed;
+  const extra = livePosFullFleetRowsMissingFromKpler(wb);
+  if (extra.length) parsed.rows.push(...extra);
+  return parsed;
 }
 
 function livePosCanEdit() {
