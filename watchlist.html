@@ -423,7 +423,7 @@
   .mode-pane[hidden] { display: none !important; }
   #listMode > .gate,
   #listMode > .app { flex: 1; min-height: 0; height: auto; }
-  #tcFrame {
+  .mode-frame {
     display: block;
     width: 100%;
     height: 100%;
@@ -438,6 +438,7 @@
     <div class="seg" id="boardSeg" role="tablist" aria-label="Watchlist view">
       <button type="button" role="tab" data-board="list" class="active" aria-selected="true">Watchlist</button>
       <button type="button" role="tab" data-board="tc" aria-selected="false">Time charter</button>
+      <button type="button" role="tab" data-board="spot" aria-selected="false">Spot</button>
     </div>
     <button type="button" class="icon-btn" id="refreshBtn" aria-label="Refresh">Refresh</button>
   </div>
@@ -457,7 +458,8 @@
   <main class="detail-pane" id="detailPane"></main>
 </div>
   </div>
-  <iframe class="mode-pane" id="tcFrame" hidden title="Time charter"></iframe>
+  <iframe class="mode-pane mode-frame" id="tcFrame" hidden title="Time charter"></iframe>
+  <iframe class="mode-pane mode-frame" id="spotFrame" hidden title="Baltic clean spot"></iframe>
 </div>
 <script>
 const SUPABASE_URL = 'https://hxwahnackweyozhragli.supabase.co';
@@ -1198,26 +1200,51 @@ const BOARD_KEY = 'arctium_watchlist_board';
 const boardSeg = document.getElementById('boardSeg');
 const listMode = document.getElementById('listMode');
 const tcFrame = document.getElementById('tcFrame');
+const spotFrame = document.getElementById('spotFrame');
 const refreshBtn = document.getElementById('refreshBtn');
 let boardMode = 'list';
+let embedIsOps = false;
+let embedIsOpsKnown = false;
 
-function tcFrameSrc() {
+function embedSrc(view) {
   const q = new URLSearchParams();
-  q.set('view', 'tc');
+  q.set('view', view);
   if (isLocalPreview()) q.set('preview', '1');
   return 'ffa.html?' + q.toString();
 }
 
-function postTcTheme() {
-  if (!tcFrame.getAttribute('src') || !tcFrame.contentWindow) return;
-  tcFrame.contentWindow.postMessage({
+function postEmbedTheme(frame) {
+  if (!frame || !frame.getAttribute('src') || !frame.contentWindow) return;
+  const msg = {
     type: 'arctium-ui',
     theme: document.documentElement.getAttribute('data-ui-theme') || 'dark'
-  }, '*');
+  };
+  if (embedIsOpsKnown) msg.isOps = embedIsOps;
+  frame.contentWindow.postMessage(msg, '*');
+}
+
+function postEmbedThemes() {
+  postEmbedTheme(tcFrame);
+  postEmbedTheme(spotFrame);
+}
+
+function mountFrame(frame, src) {
+  const show = () => {
+    postEmbedTheme(frame);
+    if (frame === spotFrame && frame.contentWindow) {
+      frame.contentWindow.postMessage({ type: 'arctium-spot-show' }, '*');
+    }
+  };
+  if (!frame.getAttribute('src')) {
+    frame.addEventListener('load', () => show(), { once: true });
+    frame.src = src;
+    return;
+  }
+  show();
 }
 
 function setBoardMode(mode) {
-  boardMode = mode === 'tc' ? 'tc' : 'list';
+  boardMode = mode === 'tc' || mode === 'spot' ? mode : 'list';
   try { sessionStorage.setItem(BOARD_KEY, boardMode); } catch (_) {}
   boardSeg.querySelectorAll('[data-board]').forEach((btn) => {
     const on = btn.getAttribute('data-board') === boardMode;
@@ -1226,20 +1253,20 @@ function setBoardMode(mode) {
   });
   listMode.hidden = boardMode !== 'list';
   tcFrame.hidden = boardMode !== 'tc';
-  refreshBtn.hidden = boardMode === 'tc';
-  if (boardMode !== 'tc') return;
-  if (!tcFrame.getAttribute('src')) {
-    tcFrame.addEventListener('load', () => postTcTheme(), { once: true });
-    tcFrame.src = tcFrameSrc();
-    return;
-  }
-  postTcTheme();
+  spotFrame.hidden = boardMode !== 'spot';
+  refreshBtn.hidden = boardMode !== 'list';
+  if (boardMode === 'tc') mountFrame(tcFrame, embedSrc('tc'));
+  if (boardMode === 'spot') mountFrame(spotFrame, embedSrc('spot'));
 }
 
 function receiveUiState(data) {
   if (!data || data.type !== 'arctium-ui') return;
   document.documentElement.setAttribute('data-ui-theme', data.theme === 'light' ? 'light' : 'dark');
-  postTcTheme();
+  if (typeof data.isOps === 'boolean') {
+    embedIsOps = data.isOps;
+    embedIsOpsKnown = true;
+  }
+  postEmbedThemes();
   if (status === 'ready') {
     keepDetailScroll = true;
     renderDetail();
@@ -1255,7 +1282,7 @@ try {
 
 window.addEventListener('message', (e) => {
   if (e.data && e.data.type === 'arctium-ffa-ready') {
-    postTcTheme();
+    postEmbedThemes();
     return;
   }
   receiveUiState(e.data);
@@ -1308,7 +1335,8 @@ if (window.parent !== window) {
   window.parent.postMessage({ type: 'arctium-watchlist-ready' }, '*');
 }
 try {
-  if (sessionStorage.getItem(BOARD_KEY) === 'tc') setBoardMode('tc');
+  const savedBoard = sessionStorage.getItem(BOARD_KEY);
+  if (savedBoard === 'tc' || savedBoard === 'spot') setBoardMode(savedBoard);
 } catch (_) {}
 load();
 </script>

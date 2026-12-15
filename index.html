@@ -1685,6 +1685,11 @@
     font-family: 'Consolas', 'Courier New', monospace;
   }
 
+  .db-widget--e1-quotes .e1q-scroll {
+    max-height: 340px;
+    overflow: auto;
+  }
+
   .db-widget--e1-quotes .e1q-table th {
     text-align: left;
     font-weight: 600;
@@ -1694,6 +1699,9 @@
     color: var(--text-dim);
     padding: 0 0 6px;
     border-bottom: 1px solid var(--border);
+    position: sticky;
+    top: 0;
+    background: var(--surface);
   }
 
   .db-widget--e1-quotes .e1q-table th:nth-child(n + 2) {
@@ -1748,6 +1756,23 @@
   .db-widget--e1-quotes .e1q-label {
     color: var(--text-muted);
     padding-right: 10px;
+    white-space: normal;
+  }
+
+  .db-widget--e1-quotes .e1q-region td {
+    padding-top: 10px;
+    font-size: 10px;
+    letter-spacing: 0.1em;
+    text-transform: uppercase;
+    color: var(--text-dim);
+    font-weight: 600;
+  }
+
+  .db-widget--e1-quotes .e1q-stale {
+    margin-left: 6px;
+    color: var(--amber);
+    font-size: 10px;
+    font-weight: 400;
   }
 
   .db-widget--e1-quotes .e1q-val {
@@ -1797,7 +1822,8 @@
   }
 
   .db-widget--tc .db-widget-head .tc-rates-meta,
-  .db-widget--ffa .db-widget-head .tc-rates-meta {
+  .db-widget--ffa .db-widget-head .tc-rates-meta,
+  .db-widget--e1-quotes .db-widget-head .tc-rates-meta {
     font-size: 10px;
     letter-spacing: 0.06em;
     color: var(--text-muted);
@@ -4627,22 +4653,24 @@
         </div>
       </article>
       <article class="db-widget db-widget--dash-slot db-widget--e1-quotes">
-        <div class="db-widget-head">Instruments</div>
+        <div class="db-widget-head">TNC market call <span class="tc-rates-meta" id="dashTncMeta"></span></div>
         <div class="db-widget-body">
           <div id="e1qSpinner" class="e1q-spinner" hidden aria-live="polite">
             <span class="e1q-spin-dot" aria-hidden="true"></span>
-            <span>Loading quotes…</span>
+            <span>Loading market call…</span>
           </div>
-          <table class="e1q-table" aria-label="Twelve Data quotes">
+          <div class="e1q-scroll">
+          <table class="e1q-table" aria-label="True North market call">
             <thead>
               <tr>
-                <th scope="col">Symbol</th>
-                <th scope="col">Price / $</th>
-                <th scope="col">Chg %</th>
+                <th scope="col">Route</th>
+                <th scope="col">Value</th>
+                <th scope="col">Change</th>
               </tr>
             </thead>
             <tbody id="e1qTbody"></tbody>
           </table>
+          </div>
           <p class="e1q-err" id="e1qErr" hidden role="alert"></p>
         </div>
       </article>
@@ -5103,7 +5131,6 @@ async function loadAppSettings() {
       twelveDataApiKey = String(settings.twelvedata_api_key).trim();
     }
   }
-  if (typeof twelveRefreshQuotes === 'function') twelveRefreshQuotes();
 }
 
 async function loadAllData() {
@@ -5780,7 +5807,10 @@ async function authInit() {
 
   sb.auth.onAuthStateChange(async (event, session) => {
     if (event === 'INITIAL_SESSION') return;
-    if (event === 'SIGNED_IN' && session?.user) await authOnLogin(session.user);
+    if (event === 'SIGNED_IN' && session?.user) {
+      await authOnLogin(session.user);
+      dashElement1QuotesInit();
+    }
     if (event === 'SIGNED_OUT') {
       hydratedUserId = null;
       currentUser = null;
@@ -9149,21 +9179,226 @@ async function twelveRefreshQuotes() {
   }
 }
 
-function dashElement1QuotesInit() {
-  if (twelveInitDone || !document.getElementById('e1qTbody')) return;
-  twelveInitDone = true;
-  twelveQuotesUpdateAdminUi();
-  const rawList = twelveReadStoredSymbolListRaw();
-  const base = rawList && rawList.length ? rawList : TWELVE_DEFAULT_SYMBOLS.slice();
-  twelveSymbols = twelveMergeMissingDefaults(base);
-  if (!rawList || JSON.stringify(rawList) !== JSON.stringify(twelveSymbols)) {
-    twelveSaveSymbolsToStorage(twelveSymbols);
+function dashTncRegion(grp) {
+  const raw = String(grp || '');
+  const prefix = 'TN call ';
+  return raw.indexOf(prefix) === 0 ? (raw.slice(prefix.length) || 'Other') : (raw || 'Other');
+}
+
+function dashTncGroups(series) {
+  const groups = [];
+  (series || []).forEach(row => {
+    const region = dashTncRegion(row.grp);
+    let group = groups.find(item => item.region === region);
+    const sort = Number(row.sort_order) || 0;
+    if (!group) {
+      group = { region, sort, rows: [] };
+      groups.push(group);
+    }
+    if (sort < group.sort) group.sort = sort;
+    group.rows.push(row);
+  });
+  groups.sort((a, b) => a.sort - b.sort || a.region.localeCompare(b.region));
+  groups.forEach(group => {
+    group.rows.sort((a, b) => (Number(a.sort_order) || 0) - (Number(b.sort_order) || 0) || String(a.code).localeCompare(String(b.code)));
+  });
+  return groups;
+}
+
+function dashTncPrintsByDate(rows) {
+  const map = new Map();
+  (rows || []).forEach(row => {
+    const date = String(row.print_date || '').slice(0, 10);
+    const value = Number(row.value);
+    if (!date || !Number.isFinite(value)) return;
+    map.set(date, value);
+  });
+  return [...map.entries()].sort((a, b) => (a[0] < b[0] ? -1 : 1)).map(([print_date, value]) => ({ print_date, value }));
+}
+
+function dashTncDecimals(unit) {
+  if (unit === '$/t') return 3;
+  if (unit === '$m' || unit === '$/d') return 0;
+  return 2;
+}
+
+function dashTncScaled(unit, value) {
+  const n = Number(value);
+  if (!Number.isFinite(n)) return null;
+  if (unit === '$m') return n * 1000000;
+  return n;
+}
+
+function dashTncFmtValue(unit, value) {
+  const n = dashTncScaled(unit, value);
+  if (n == null) return '—';
+  const dp = dashTncDecimals(unit);
+  const body = n.toLocaleString('en-US', { minimumFractionDigits: dp, maximumFractionDigits: dp });
+  if (unit === 'WS') return 'WS' + body;
+  if (unit === '$m' || unit === '$/d') return '$' + body;
+  if (unit === '$/t') return body + ' $/MT';
+  return body + (unit ? ' ' + unit : '');
+}
+
+function dashTncFmtChange(unit, value) {
+  const n = dashTncScaled(unit, value);
+  if (n == null) return '—';
+  const dp = dashTncDecimals(unit);
+  const body = Math.abs(n).toLocaleString('en-US', { minimumFractionDigits: dp, maximumFractionDigits: dp });
+  if (Number(n.toFixed(dp)) === 0) return body;
+  if (n > 0) return '+' + body;
+  return '-' + body;
+}
+
+function dashTncTone(unit, value) {
+  const n = dashTncScaled(unit, value);
+  if (n == null || Number(n.toFixed(dashTncDecimals(unit))) === 0) return 'e1q-chg--flat';
+  return n > 0 ? 'e1q-chg--up' : 'e1q-chg--down';
+}
+
+function dashTncToday() {
+  const d = new Date();
+  const z = n => String(n).padStart(2, '0');
+  return d.getFullYear() + '-' + z(d.getMonth() + 1) + '-' + z(d.getDate());
+}
+
+function dashTncAddDays(iso, days) {
+  const d = new Date(iso + 'T00:00:00Z');
+  d.setUTCDate(d.getUTCDate() + days);
+  return d.toISOString().slice(0, 10);
+}
+
+async function dashTncFetchPrints(codes, since) {
+  const pageSize = 1000;
+  const rows = [];
+  for (let from = 0; from < 50000; from += pageSize) {
+    const res = await sb.from('market_prints')
+      .select('code,print_date,value')
+      .in('code', codes)
+      .gte('print_date', since)
+      .order('print_date', { ascending: true })
+      .range(from, from + pageSize - 1);
+    if (res.error) throw res.error;
+    rows.push(...(res.data || []));
+    if (!res.data || res.data.length < pageSize) break;
   }
-  twelveRefreshQuotes();
-  if (twelvePollId) clearInterval(twelvePollId);
-  twelvePollId = setInterval(() => {
-    twelveRefreshQuotes();
-  }, 4 * 60 * 60 * 1000);
+  return rows;
+}
+
+function dashTncRender(series, prints) {
+  const tbody = document.getElementById('e1qTbody');
+  const meta = document.getElementById('dashTncMeta');
+  if (!tbody) return;
+  tbody.textContent = '';
+  const groups = dashTncGroups(series);
+  const byCode = {};
+  (prints || []).forEach(row => {
+    const code = row.code;
+    if (!byCode[code]) byCode[code] = [];
+    byCode[code].push(row);
+  });
+  let newest = '';
+  groups.forEach(group => {
+    group.rows.forEach(seriesRow => {
+      const dated = dashTncPrintsByDate(byCode[seriesRow.code] || []);
+      const last = dated[dated.length - 1];
+      if (last && last.print_date > newest) newest = last.print_date;
+    });
+  });
+  if (meta) meta.textContent = newest ? dashTcFmtDate(newest) : '';
+  if (!groups.length) {
+    const tr = document.createElement('tr');
+    const td = document.createElement('td');
+    td.colSpan = 3;
+    td.className = 'e1q-empty';
+    td.textContent = 'No prints yet.';
+    tr.appendChild(td);
+    tbody.appendChild(tr);
+    return;
+  }
+  groups.forEach(group => {
+    const label = document.createElement('tr');
+    label.className = 'e1q-region';
+    const labelTd = document.createElement('td');
+    labelTd.colSpan = 3;
+    labelTd.textContent = group.region;
+    label.appendChild(labelTd);
+    tbody.appendChild(label);
+    group.rows.forEach(seriesRow => {
+      const dated = dashTncPrintsByDate(byCode[seriesRow.code] || []);
+      const latest = dated.length ? dated[dated.length - 1] : null;
+      const prev = dated.length > 1 ? dated[dated.length - 2] : null;
+      const change = latest && prev ? latest.value - prev.value : null;
+      const tr = document.createElement('tr');
+      const name = document.createElement('td');
+      name.className = 'e1q-label';
+      name.textContent = seriesRow.name || seriesRow.code;
+      const value = document.createElement('td');
+      value.className = 'e1q-val';
+      value.textContent = latest ? dashTncFmtValue(seriesRow.unit, latest.value) : '—';
+      if (latest && newest && latest.print_date < newest) {
+        const stale = document.createElement('span');
+        stale.className = 'e1q-stale';
+        stale.textContent = dashTcFmtDate(latest.print_date);
+        value.appendChild(document.createTextNode(' '));
+        value.appendChild(stale);
+      }
+      const chg = document.createElement('td');
+      chg.className = 'e1q-val ' + (latest && prev ? dashTncTone(seriesRow.unit, change) : 'e1q-chg--flat');
+      chg.textContent = latest && prev ? dashTncFmtChange(seriesRow.unit, change) : '—';
+      tr.appendChild(name);
+      tr.appendChild(value);
+      tr.appendChild(chg);
+      tbody.appendChild(tr);
+    });
+  });
+}
+
+function dashTncEmpty(message) {
+  const tbody = document.getElementById('e1qTbody');
+  if (!tbody) return;
+  tbody.textContent = '';
+  const tr = document.createElement('tr');
+  const td = document.createElement('td');
+  td.colSpan = 3;
+  td.className = 'e1q-empty';
+  td.textContent = message;
+  tr.appendChild(td);
+  tbody.appendChild(tr);
+}
+
+async function dashElement1QuotesInit() {
+  const tbody = document.getElementById('e1qTbody');
+  if (!tbody) return;
+  const errEl = document.getElementById('e1qErr');
+  if (errEl) {
+    errEl.hidden = true;
+    errEl.textContent = '';
+  }
+  const { data: { session } } = await sb.auth.getSession();
+  if (!session) {
+    const meta = document.getElementById('dashTncMeta');
+    if (meta) meta.textContent = '';
+    dashTncEmpty('Sign in to view the market call.');
+    toggleLoading(false);
+    return;
+  }
+  toggleLoading(true);
+  try {
+    const seriesRes = await sb.from('market_series')
+      .select('code,name,grp,unit,sort_order')
+      .like('grp', 'TN call %')
+      .order('sort_order', { ascending: true });
+    if (seriesRes.error) throw seriesRes.error;
+    const series = (seriesRes.data || []).filter(row => String(row.grp || '').indexOf('TN call ') === 0);
+    const codes = series.map(row => row.code).filter(Boolean);
+    const prints = codes.length ? await dashTncFetchPrints(codes, dashTncAddDays(dashTncToday(), -21)) : [];
+    dashTncRender(series, prints);
+  } catch (e) {
+    dashTncEmpty('Could not load the market call.');
+  } finally {
+    toggleLoading(false);
+  }
 }
 
 let dashSnapDetailInitDone = false;

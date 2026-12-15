@@ -384,6 +384,29 @@
   body.tc-embed .controls,
   body.tc-embed #boardNote { display: none !important; }
   body.tc-embed .page-head { padding-top: 0.85rem; }
+  body.spot-embed .page-head,
+  body.spot-embed #boardFoot { display: none; }
+  body.spot-embed .table-scroll { padding-top: 0.85rem; }
+  .spot-section { display: flex; flex-direction: column; gap: 14px; }
+  .spot-section + .spot-section { margin-top: 18px; }
+  .spot-section-head,
+  .spot-section-foot {
+    margin: 0;
+    color: var(--text-muted);
+    font-size: 11px;
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
+  }
+  table.ffa.spot-board td.spot-num,
+  table.ffa.spot-board th.spot-num { text-align: right; }
+  table.ffa.spot-board th.sticky,
+  table.ffa.spot-board td.sticky { width: auto; min-width: 12rem; max-width: 46vw; white-space: normal; }
+  .spot-stale {
+    margin-left: 8px;
+    color: var(--amber);
+    font-size: 10px;
+    letter-spacing: 0.03em;
+  }
   .chart-card { margin-bottom: 0; width: 100%; min-width: 0; max-width: 100%; }
   .chart-heat-scroll, .chart-contract-scroll { max-width: 100%; min-width: 0; }
   .chart-heat-scroll { max-height: none; }
@@ -549,6 +572,10 @@ function isTcEmbed() {
   return new URLSearchParams(location.search).get('view') === 'tc';
 }
 
+function isSpotEmbed() {
+  return new URLSearchParams(location.search).get('view') === 'spot';
+}
+
 function isLocalPreview() {
   if (isOfflineShell()) return true;
   if (new URLSearchParams(location.search).has('preview')) return true;
@@ -596,6 +623,12 @@ let histObserver = null;
 let tcPrints = [];
 let tcLoaded = false;
 let tcLoading = null;
+let spotSeries = [];
+let spotPrints = [];
+let spotHistory = {};
+let spotLoadedAt = 0;
+let spotLoading = null;
+const SPOT_TTL = 10 * 60 * 1000;
 let tcTenor = '1Y';
 let tcRange = 'All';
 let chartRef = 'BALMO';
@@ -885,7 +918,411 @@ function calendarDaysSince(iso) {
   return Math.round((end - start) / 86400000);
 }
 
+const SPOT_SECTIONS = [
+  { prefix: 'Baltic clean ', title: 'Baltic Clean Tanker Index', footer: 'Baltic, via True North' },
+  { prefix: 'TN call ', title: 'TNC market call · basis 2026 flats', footer: 'True North daily call' }
+];
+
+function spotSectionFor(grp) {
+  const raw = String(grp || '');
+  return SPOT_SECTIONS.find((section) => raw.indexOf(section.prefix) === 0) || null;
+}
+
+function spotRegion(grp) {
+  const section = spotSectionFor(grp);
+  if (!section) return String(grp || '') || 'Other';
+  const region = String(grp).slice(section.prefix.length);
+  return region || 'Other';
+}
+
+function printsByDate(rows) {
+  const map = new Map();
+  (rows || []).forEach((row) => {
+    const date = String(row.print_date || '').slice(0, 10);
+    const value = num(row.value);
+    if (!date || value == null) return;
+    map.set(date, value);
+  });
+  return [...map.entries()].sort((a, b) => (a[0] < b[0] ? -1 : 1)).map(([print_date, value]) => ({ print_date, value }));
+}
+
+function spotSeriesPrints(code) {
+  return printsByDate(spotPrints.filter((row) => row.code === code));
+}
+
+function spotGroups(list) {
+  const groups = [];
+  (list || []).forEach((series) => {
+    const region = spotRegion(series.grp);
+    let group = groups.find((item) => item.region === region);
+    if (!group) {
+      group = { region: region, sort: series.sort_order, rows: [] };
+      groups.push(group);
+    }
+    if (series.sort_order < group.sort) group.sort = series.sort_order;
+    group.rows.push(series);
+  });
+  groups.sort((a, b) => a.sort - b.sort || a.region.localeCompare(b.region));
+  groups.forEach((group) => {
+    group.rows.sort((a, b) => a.sort_order - b.sort_order || a.code.localeCompare(b.code));
+  });
+  return groups;
+}
+
+function spotNewestDate(list) {
+  let iso = null;
+  (list || []).forEach((series) => {
+    const rows = spotSeriesPrints(series.code);
+    const last = rows[rows.length - 1];
+    if (last && (!iso || last.print_date > iso)) iso = last.print_date;
+  });
+  return iso;
+}
+
+function spotScaled(unit, v) {
+  const n = num(v);
+  if (n == null) return null;
+  if (unit === '$m') return n * 1000000;
+  return n;
+}
+
+function spotDecimals(unit) {
+  if (unit === '$/t') return 3;
+  if (unit === '$m' || unit === '$/d') return 0;
+  return 2;
+}
+
+function fmtSpotValue(unit, v) {
+  const n = spotScaled(unit, v);
+  if (n == null) return '—';
+  const dp = spotDecimals(unit);
+  const body = n.toLocaleString('en-US', { minimumFractionDigits: dp, maximumFractionDigits: dp });
+  if (unit === 'WS') return 'WS' + body;
+  if (unit === '$m' || unit === '$/d') return '$' + body;
+  if (unit === '$/t') return body + ' $/MT';
+  return body + (unit ? ' ' + unit : '');
+}
+
+function fmtSpotChange(unit, v) {
+  const n = spotScaled(unit, v);
+  if (n == null) return '—';
+  const dp = spotDecimals(unit);
+  const body = Math.abs(n).toLocaleString('en-US', { minimumFractionDigits: dp, maximumFractionDigits: dp });
+  if (Number(n.toFixed(dp)) === 0) return body;
+  if (n > 0) return '+' + body;
+  return '-' + body;
+}
+
+function spotTone(unit, v) {
+  const n = spotScaled(unit, v);
+  if (n == null) return 'flat';
+  return tone(Number(n.toFixed(spotDecimals(unit))));
+}
+
+function spotHashCode() {
+  const raw = decodeURIComponent((location.hash || '').replace(/^#/, ''));
+  if (raw.indexOf('spot-') !== 0) return '';
+  return raw.slice(5);
+}
+
+function buildSpotPreview() {
+  const latest = todayIso();
+  const staleDay = addDays(latest, -2);
+  const series = [
+    { code: 'TC14-WS', name: 'US Gulf to Continent', grp: 'Baltic clean USG', unit: 'WS', sort_order: 10 },
+    { code: 'TC18-M', name: 'US Gulf to Brazil', grp: 'Baltic clean USG', unit: '$m', sort_order: 20 },
+    { code: 'TC1-WS', name: 'Caribbean to US Gulf', grp: 'Baltic clean USG', unit: 'WS', sort_order: 30 },
+    { code: 'TC10-T', name: 'Korea to US West Coast', grp: 'Baltic clean USG', unit: '$/t', sort_order: 40 },
+    { code: 'TC2-WS', name: 'Continent to US Atlantic Coast', grp: 'Baltic clean ARA', unit: 'WS', sort_order: 50 },
+    { code: 'TC9-T', name: 'Baltic to UK Continent', grp: 'Baltic clean ARA', unit: '$/t', sort_order: 60 },
+    { code: 'TC6-WS', name: 'Algeria to Mediterranean', grp: 'Baltic clean ARA', unit: 'WS', sort_order: 70 },
+    { code: 'TC21-M', name: 'East Coast Mexico lumpsum', grp: 'Baltic clean ARA', unit: '$m', sort_order: 80 },
+    { code: 'TC7-WS', name: 'Singapore to East Coast Australia', grp: 'Baltic clean Far East', unit: 'WS', sort_order: 90 },
+    { code: 'TC11-T', name: 'Korea to Singapore', grp: 'Baltic clean Far East', unit: '$/t', sort_order: 100 },
+    { code: 'TC5-WS', name: 'Middle East Gulf to Japan', grp: 'Baltic clean MEG', unit: 'WS', sort_order: 110 },
+    { code: 'TC12-M', name: 'West Coast India to Japan', grp: 'Baltic clean MEG', unit: '$m', sort_order: 120 },
+    { code: 'TC8-T', name: 'Middle East Gulf to Australia', grp: 'Baltic clean MEG', unit: '$/t', sort_order: 130 },
+    { code: 'TC17-WS', name: 'Middle East Gulf to East Africa', grp: 'Baltic clean MEG', unit: 'WS', sort_order: 140 }
+  ];
+  const latestValue = {
+    'TC14-WS': 125.25, 'TC18-M': 3.25, 'TC1-WS': 210, 'TC10-T': 48.5,
+    'TC2-WS': 176.5, 'TC9-T': 43.25, 'TC6-WS': 150.5, 'TC21-M': 2.05,
+    'TC7-WS': 92, 'TC11-T': 29.5, 'TC5-WS': 141, 'TC12-M': 1.2,
+    'TC8-T': 78.5, 'TC17-WS': 160
+  };
+  const step = {
+    'TC14-WS': 0.5, 'TC18-M': 0.02, 'TC1-WS': 0, 'TC10-T': 0.125,
+    'TC2-WS': -0.35, 'TC9-T': 0.15, 'TC6-WS': 0.05, 'TC21-M': 0.01,
+    'TC7-WS': 0.2, 'TC11-T': -0.05, 'TC5-WS': 0.1, 'TC12-M': 0,
+    'TC8-T': -0.15, 'TC17-WS': 0.25
+  };
+  const history = [];
+  const prints = [];
+  series.forEach((item) => {
+    const end = item.code === 'TC17-WS' ? staleDay : latest;
+    for (let i = 9; i >= 0; i -= 1) {
+      const row = {
+        code: item.code,
+        print_date: addDays(end, -i),
+        value: Math.round((latestValue[item.code] - step[item.code] * i) * 1000) / 1000
+      };
+      history.push(row);
+      if (i <= 1) prints.push(row);
+    }
+  });
+  const tn = [
+    { code: 'TN-USG-ECC', name: 'US Gulf east coast', grp: 'TN call USG', unit: 'WS', sort_order: 200, value: 188.5, step: 1.25 },
+    { code: 'TN-USG-LUMP', name: 'US Gulf lumpsum', grp: 'TN call USG', unit: '$m', sort_order: 210, value: 2.75, step: 0.05 },
+    { code: 'TN-CBS-X', name: 'Caribbean coast', grp: 'TN call CBS', unit: 'WS', sort_order: 300, value: 96, step: 0, single: true },
+    { code: 'TN-UKC-TA', name: 'UK Continent transatlantic', grp: 'TN call UKC', unit: 'WS', sort_order: 400, value: 74.5, step: 0.5 },
+    { code: 'TN-DEM-MR', name: 'MR demurrage', grp: 'TN call Demurrage', unit: '$/d', sort_order: 500, value: 165000, step: 5000 }
+  ];
+  tn.forEach((item) => {
+    series.push({ code: item.code, name: item.name, grp: item.grp, unit: item.unit, sort_order: item.sort_order });
+    for (let i = 9; i >= 0; i -= 1) {
+      const row = {
+        code: item.code,
+        print_date: addDays(latest, -i),
+        value: Math.round((item.value - item.step * i) * 1000) / 1000
+      };
+      history.push(row);
+      if (item.single ? i === 0 : i <= 1) prints.push(row);
+    }
+  });
+  return { series: series, prints: prints, history: history };
+}
+
+function applySpotSample() {
+  const sample = buildSpotPreview();
+  spotSeries = sample.series;
+  spotPrints = sample.prints;
+  spotHistory = {};
+  sample.history.forEach((row) => {
+    if (!spotHistory[row.code]) spotHistory[row.code] = [];
+    spotHistory[row.code].push(row);
+  });
+  spotLoadedAt = Date.now();
+}
+
+async function fetchMarketPrints(codes, since) {
+  const pageSize = 1000;
+  const rows = [];
+  for (let from = 0; from < 50000; from += pageSize) {
+    let query = sb.from('market_prints').select('code,print_date,value').in('code', codes);
+    if (since) query = query.gte('print_date', since);
+    const { data, error } = await query.order('print_date', { ascending: true }).range(from, from + pageSize - 1);
+    if (error) throw error;
+    rows.push(...(data || []).map((row) => ({
+      code: row.code,
+      print_date: String(row.print_date).slice(0, 10),
+      value: num(row.value)
+    })));
+    if (!data || data.length < pageSize) break;
+  }
+  return rows;
+}
+
+async function ensureSpotBoard() {
+  if (opsBlocked) return;
+  if (spotLoading) return spotLoading;
+  if (spotLoadedAt && Date.now() - spotLoadedAt < SPOT_TTL) return;
+  const gen = loadGen;
+  spotLoading = (async () => {
+    if (previewSample || !sb) {
+      applySpotSample();
+      return;
+    }
+    const { data, error } = await sb.from('market_series')
+      .select('code,name,grp,unit,sort_order')
+      .or('grp.like.Baltic clean %,grp.like.TN call %')
+      .order('sort_order', { ascending: true });
+    if (error) throw error;
+    const series = (data || []).filter((row) => spotSectionFor(row.grp)).map((row) => ({
+      code: row.code,
+      name: row.name || row.code,
+      grp: row.grp,
+      unit: row.unit || '',
+      sort_order: Number(row.sort_order) || 0
+    }));
+    const codes = series.map((row) => row.code);
+    const prints = codes.length ? await fetchMarketPrints(codes, addDays(todayIso(), -21)) : [];
+    if (gen !== loadGen) return;
+    spotSeries = series;
+    spotPrints = prints;
+    spotHistory = {};
+    spotLoadedAt = Date.now();
+  })().finally(() => { spotLoading = null; });
+  return spotLoading;
+}
+
+async function ensureSpotHistory(code) {
+  if (Object.prototype.hasOwnProperty.call(spotHistory, code)) return spotHistory[code];
+  if (previewSample || !sb) {
+    const sample = buildSpotPreview();
+    spotHistory[code] = sample.history.filter((row) => row.code === code);
+    return spotHistory[code];
+  }
+  const rows = await fetchMarketPrints([code], null);
+  spotHistory[code] = rows;
+  return rows;
+}
+
+function spotRow(series, newest) {
+  const rows = spotSeriesPrints(series.code);
+  const latest = rows.length ? rows[rows.length - 1] : null;
+  const prev = rows.length > 1 ? rows[rows.length - 2] : null;
+  const change = latest && prev ? latest.value - prev.value : null;
+  const stale = latest && newest && latest.print_date < newest
+    ? ' <span class="spot-stale">' + escapeHtml(fmtDate(latest.print_date)) + '</span>'
+    : '';
+  const valueText = latest ? fmtSpotValue(series.unit, latest.value) : '—';
+  const changeText = latest && prev ? fmtSpotChange(series.unit, change) : '—';
+  const changeClass = latest && prev ? spotTone(series.unit, change) : 'flat';
+  return '<tr class="route" data-code="spot-' + escapeHtml(series.code) + '">' +
+    '<td class="sticky">' + escapeHtml(series.name) + '</td>' +
+    '<td class="spot-num">' + escapeHtml(valueText) + stale + '</td>' +
+    '<td class="spot-num ' + changeClass + '">' + escapeHtml(changeText) + '</td></tr>';
+}
+
+function spotSectionHead(section, iso) {
+  if (!iso) return '<p class="spot-section-head">' + escapeHtml(section.title) + '</p>';
+  const old = calendarDaysSince(iso) > 3;
+  return '<p class="spot-section-head">' + escapeHtml(section.title) + ' · <span class="' + (old ? 'stale-amber' : '') + '">' + escapeHtml(fmtDate(iso)) + '</span></p>';
+}
+
+function spotCards(groups, newest) {
+  return groups.map((group) => {
+    const body = group.rows.map((series) => spotRow(series, newest)).join('');
+    return '<section class="ffa-card"><div class="ffa-card-head">' + escapeHtml(group.region) + '</div><div class="ffa-card-scroll"><table class="ffa spot-board" aria-label="' + escapeHtml(group.region) + '"><thead><tr><th class="sticky">Route</th><th class="spot-num">Value</th><th class="spot-num">Change</th></tr></thead><tbody>' + body + '</tbody></table></div></section>';
+  }).join('');
+}
+
+function renderSpotBoard() {
+  const board = tableScroll.closest('.board');
+  const boardTop = board ? board.scrollTop : 0;
+  tableScroll.innerHTML = SPOT_SECTIONS.map((section) => {
+    const list = spotSeries.filter((series) => spotSectionFor(series.grp) === section);
+    const newest = spotNewestDate(list);
+    const groups = spotGroups(list);
+    const cards = groups.length ? spotCards(groups, newest) : '<div class="empty-state">No prints yet.</div>';
+    return '<section class="spot-section">' + spotSectionHead(section, newest) + cards + '<p class="spot-section-foot">' + escapeHtml(section.footer) + '</p></section>';
+  }).join('');
+  if (board) board.scrollTop = boardTop;
+}
+
+function spotDetailHtml(series, rows) {
+  const ordered = printsByDate(rows);
+  const region = spotRegion(series.grp);
+  const view = ordered.slice(-10).reverse();
+  const body = view.map((row) => {
+    const idx = ordered.findIndex((item) => item.print_date === row.print_date);
+    const prev = idx > 0 ? ordered[idx - 1] : null;
+    const change = prev ? row.value - prev.value : null;
+    const changeText = prev ? fmtSpotChange(series.unit, change) : '—';
+    const changeClass = prev ? spotTone(series.unit, change) : 'flat';
+    return '<tr><td>' + escapeHtml(fmtDate(row.print_date)) + '</td><td>' + escapeHtml(fmtSpotValue(series.unit, row.value)) + '</td><td class="' + changeClass + '">' + escapeHtml(changeText) + '</td></tr>';
+  }).join('');
+  const table = '<div class="detail-table-scroll"><table class="mini"><thead><tr><th>Date</th><th>Value</th><th>Change</th></tr></thead><tbody>' + body + '</tbody></table></div>';
+  return '<div class="detail-inner">' +
+    '<button type="button" class="back-btn" data-back>Back</button>' +
+    '<div class="detail-top"><div class="detail-name">' + escapeHtml(series.name) + '</div>' +
+    '<button type="button" class="close-x" data-back aria-label="Close">×</button></div>' +
+    '<p class="detail-sub">' + escapeHtml(region + ' · ' + (series.unit || '')) + '</p>' +
+    '<div class="card"><div class="card-title">Prints</div><div class="hist-chart" id="spotChart"></div></div>' +
+    '<div class="card"><div class="card-title">Last 10</div>' + table + '</div></div>';
+}
+
+function drawSpotChart(series, rows) {
+  const el = document.getElementById('spotChart');
+  if (!el || !window.LightweightCharts) return;
+  const data = printsByDate(rows)
+    .map((row) => ({ time: row.print_date, value: spotScaled(series.unit, row.value) }))
+    .filter((row) => row.value != null);
+  if (!data.length) {
+    el.innerHTML = '<div class="chart-empty">No prints</div>';
+    return;
+  }
+  try {
+    histChart = makeChart(el);
+    const line = histChart.addLineSeries({
+      color: cssColor('--accent', '#a8b8a8'),
+      lineWidth: 2,
+      priceLineVisible: false,
+      lastValueVisible: false
+    });
+    line.setData(data);
+    histChart.timeScale().fitContent();
+    watchChart(histChart, el, 'hist');
+  } catch (_) {
+    el.innerHTML = '<div class="chart-empty">No prints</div>';
+  }
+}
+
+async function renderSpotDetail() {
+  const token = ++detailToken;
+  destroyCharts();
+  const code = spotHashCode();
+  const series = spotSeries.find((item) => item.code === code) || null;
+  app.classList.toggle('has-route', !!series);
+  if (!series) {
+    detailPane.innerHTML = '';
+    return;
+  }
+  detailPane.innerHTML = '<div class="detail-inner"><div class="empty-state">Loading…</div></div>';
+  try {
+    const rows = await ensureSpotHistory(series.code);
+    if (token !== detailToken) return;
+    detailPane.innerHTML = spotDetailHtml(series, rows);
+    drawSpotChart(series, rows);
+  } catch (err) {
+    if (token !== detailToken) return;
+    detailPane.innerHTML = '<div class="detail-inner"><div class="empty-state">' + escapeHtml(err && err.message ? err.message : 'Could not load prints') + '</div></div>';
+  }
+}
+
+function onSpotShow() {
+  if (!isSpotEmbed() || opsBlocked || !spotLoadedAt) return;
+  if (Date.now() - spotLoadedAt < SPOT_TTL) return;
+  ensureSpotBoard().then(() => {
+    if (viewMode === 'spot' && status === 'ready') render();
+  }).catch(() => {});
+}
+
+async function loadSpotEmbed(gen) {
+  if (status !== 'ready') showGate('Loading…', false);
+  try {
+    if (isLocalPreview() || !sb) {
+      previewSample = true;
+      applySpotSample();
+    } else {
+      const { data: { session } } = await sb.auth.getSession();
+      if (gen !== loadGen) return;
+      if (!session) {
+        previewSample = true;
+        applySpotSample();
+      } else if (await sessionIsOps(session)) {
+        if (gen !== loadGen) return;
+        blockOps();
+        return;
+      } else {
+        previewSample = false;
+        await ensureSpotBoard();
+      }
+    }
+    if (gen !== loadGen) return;
+    showApp();
+    render();
+  } catch (err) {
+    if (gen !== loadGen) return;
+    showGate(err && err.message ? err.message : 'Could not load Baltic clean spot', true);
+  }
+}
+
 function renderHead() {
+  if (viewMode === 'spot') {
+    headMeta.textContent = '';
+    return;
+  }
   if (viewMode === 'tc') {
     const iso = tcLatestIso();
     if (!iso) {
@@ -961,7 +1398,11 @@ function syncControls() {
   const note = document.getElementById('boardNote');
   if (note) note.hidden = viewMode === 'tc' || viewMode === 'charts';
   const foot = document.getElementById('boardFoot');
-  if (foot) foot.textContent = viewMode === 'tc' ? 'Braemar period rates, $/day' : 'Baltic Exchange FFA assessments via BRS';
+  if (foot) {
+    if (viewMode === 'tc') foot.textContent = 'Braemar period rates, $/day';
+    else if (viewMode === 'spot') foot.textContent = 'Baltic, via True North';
+    else foot.textContent = 'Baltic Exchange FFA assessments via BRS';
+  }
   if (tenorSelect && tenorSelect.value !== histTenor) tenorSelect.value = histTenor;
 }
 
@@ -1869,6 +2310,11 @@ function render() {
     detailPane.innerHTML = '';
     return;
   }
+  if (viewMode === 'spot') {
+    renderSpotBoard();
+    renderSpotDetail();
+    return;
+  }
   if (viewMode === 'tc') renderTcBoard();
   else renderTable();
   renderDetail();
@@ -1876,8 +2322,10 @@ function render() {
 
 function openCode(code) {
   if (!code) return;
-  if (location.hash === '#' + code) renderDetail();
-  else location.hash = code;
+  if (location.hash === '#' + code) {
+    if (viewMode === 'spot') renderSpotDetail();
+    else renderDetail();
+  } else location.hash = code;
 }
 
 function csvFor(code) {
@@ -2177,6 +2625,10 @@ async function load() {
     showGate('Admin access only', false);
     return;
   }
+  if (isSpotEmbed()) {
+    await loadSpotEmbed(gen);
+    return;
+  }
   if (status !== 'ready') showGate('Loading…', false);
   try {
     if (isLocalPreview()) {
@@ -2266,6 +2718,8 @@ function receiveUiState(data) {
   if (status === 'ready' && viewMode === 'charts') {
     chartDrawWidth = 0;
     drawRouteChart();
+  } else if (status === 'ready' && viewMode === 'spot') {
+    renderSpotDetail();
   } else if (status === 'ready') renderDetail();
 }
 
@@ -2286,9 +2740,19 @@ if (tenorSelect) {
   tenorSelect.value = histTenor;
 }
 
-window.addEventListener('message', (e) => receiveUiState(e.data));
+window.addEventListener('message', (e) => {
+  if (e.data && e.data.type === 'arctium-spot-show') {
+    onSpotShow();
+    return;
+  }
+  receiveUiState(e.data);
+});
 window.addEventListener('hashchange', () => {
   if (status !== 'ready') return;
+  if (viewMode === 'spot') {
+    renderSpotDetail();
+    return;
+  }
   if (viewMode === 'charts') {
     renderCharts();
     return;
@@ -2346,8 +2810,15 @@ tableScroll.addEventListener('click', (e) => {
     return;
   }
   const row = e.target.closest('tr.route');
-  if (!row || app.classList.contains('has-route')) return;
-  openCode(row.getAttribute('data-code'));
+  if (!row) return;
+  const code = row.getAttribute('data-code') || '';
+  if (viewMode === 'spot' && code.indexOf('spot-') === 0) {
+    openCode(code);
+    e.stopPropagation();
+    return;
+  }
+  if (app.classList.contains('has-route')) return;
+  openCode(code);
   e.stopPropagation();
 });
 tableScroll.addEventListener('keydown', (e) => {
@@ -2404,6 +2875,8 @@ if (window.parent !== window) {
 }
 if (isTcEmbed()) document.body.classList.add('tc-embed');
 if (isTcEmbed()) viewMode = 'tc';
+if (isSpotEmbed()) document.body.classList.add('spot-embed');
+if (isSpotEmbed()) viewMode = 'spot';
 load();
 </script>
 </body>
