@@ -1,0 +1,1920 @@
+<!DOCTYPE html>
+<html lang="en" data-ui-theme="dark">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>FFA Pre-Trade — Arctium Labs</title>
+<link rel="icon" href="Favicon.svg" type="image/svg+xml">
+<script>
+(function () {
+  var guestKey = 'arctium_ui_theme_v1_guest';
+  var theme = localStorage.getItem(guestKey);
+  if (theme !== 'light' && theme !== 'dark') {
+    for (var i = 0; i < localStorage.length; i++) {
+      var key = localStorage.key(i);
+      if (key && key.indexOf('arctium_ui_theme_v1_') === 0) {
+        var v = localStorage.getItem(key);
+        if (v === 'light' || v === 'dark') { theme = v; break; }
+      }
+    }
+  }
+  document.documentElement.setAttribute('data-ui-theme', theme === 'light' ? 'light' : 'dark');
+})();
+</script>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/html2canvas/1.4.1/html2canvas.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
+<style>
+  :root {
+    --bg: #0d0f0e;
+    --surface: #141714;
+    --surface2: #1a1d1a;
+    --border: #252825;
+    --border-light: #2e322e;
+    --text: #e8ede8;
+    --text-dim: #b8beb8;
+    --text-muted: #949a94;
+    --accent: #a8b8a8;
+    --accent-dim: #5a6a5a;
+    --accent-glow: rgba(168, 184, 168, 0.07);
+    --input-bg: #000000;
+    --up: #78b8a8;
+    --down: #b87878;
+    --amber: #b89858;
+    --blue: #7898b8;
+    --run-btn-text: #0d0f0e;
+    --shadow: rgba(0, 0, 0, 0.35);
+  }
+
+  html[data-ui-theme="light"] {
+    --bg: #e8ede8;
+    --surface: #dde3dd;
+    --surface2: #d3d9d3;
+    --border: #b8beb8;
+    --border-light: #a8aea8;
+    --text: #0d0f0e;
+    --text-dim: #2a2e2a;
+    --text-muted: #4a504a;
+    --accent: #6a8a6a;
+    --accent-dim: #4a6a4a;
+    --accent-glow: rgba(80, 100, 80, 0.10);
+    --input-bg: #ffffff;
+    --shadow: rgba(0, 0, 0, 0.12);
+  }
+
+  input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="button"]):not([type="submit"]):not([type="reset"]):not([type="hidden"]),
+  select,
+  textarea {
+    background-color: var(--input-bg);
+  }
+
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+
+  html, body { height: 100%; }
+
+  body {
+    background: var(--bg);
+    color: var(--text);
+    font-family: 'Consolas', 'Courier New', monospace;
+    font-size: 14px;
+    line-height: 1.45;
+    overflow: hidden;
+  }
+
+  button, input, select, textarea { font-family: inherit; color: inherit; }
+
+  .gate {
+    height: 100%;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 16px;
+    padding: 24px;
+    text-align: center;
+    color: var(--text-muted);
+  }
+  .gate[hidden], .app[hidden] { display: none !important; }
+  .gate-btn {
+    background: transparent;
+    border: 1px solid var(--border);
+    border-radius: 4px;
+    color: var(--text-dim);
+    cursor: pointer;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    padding: 6px 10px;
+    font-size: 12px;
+  }
+  .gate-btn:hover { color: var(--text); }
+
+  .app {
+    height: 100%;
+    min-height: 0;
+    display: grid;
+    grid-template-columns: minmax(340px, 420px) 1fr;
+    overflow: hidden;
+  }
+
+  @media (max-width: 960px) {
+    body { overflow: auto; height: auto; }
+    html { height: auto; }
+    .app {
+      grid-template-columns: 1fr;
+      height: auto;
+      overflow: visible;
+    }
+    .panel { overflow: visible !important; min-height: auto; }
+  }
+
+  .panel {
+    min-height: 0;
+    overflow-x: hidden;
+    overflow-y: auto;
+    -webkit-overflow-scrolling: touch;
+    padding: 16px;
+  }
+  .panel-left { border-right: 1px solid var(--border); }
+  .panel-right { padding: 16px 20px 24px; }
+
+  .page-head { margin-bottom: 14px; }
+  h1 {
+    font-size: 0.85rem;
+    font-weight: 700;
+    letter-spacing: 0.12em;
+    text-transform: uppercase;
+    color: var(--accent);
+  }
+  .sub {
+    color: var(--text-muted);
+    font-size: 11px;
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
+    margin-top: 0.3rem;
+  }
+
+  .card {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    padding: 14px 16px;
+    margin-bottom: 12px;
+  }
+  .card-title {
+    font-size: 11px;
+    letter-spacing: 0.12em;
+    text-transform: uppercase;
+    color: var(--text-dim);
+    margin-bottom: 12px;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+  .card-title::after {
+    content: '';
+    flex: 1;
+    height: 1px;
+    background: var(--border);
+  }
+
+  .field { display: flex; flex-direction: column; gap: 4px; margin-bottom: 10px; }
+  .field:last-child { margin-bottom: 0; }
+  .field label {
+    font-size: 11px;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+    color: var(--text-muted);
+  }
+  .field input, .field select, .field textarea {
+    background: var(--input-bg);
+    border: 1px solid var(--border);
+    border-radius: 3px;
+    color: var(--text);
+    font-size: 13px;
+    padding: 6px 8px;
+    outline: none;
+    width: 100%;
+  }
+  .field textarea { min-height: 64px; resize: vertical; }
+  .field input:focus, .field select:focus, .field textarea:focus { border-color: var(--accent-dim); }
+  .field input[type="number"] { -moz-appearance: textfield; appearance: textfield; }
+  .field input[type="number"]::-webkit-outer-spin-button,
+  .field input[type="number"]::-webkit-inner-spin-button { -webkit-appearance: none; margin: 0; }
+
+  .params-grid {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 10px 12px;
+  }
+  .params-grid .field { margin-bottom: 0; }
+  .params-grid .span-2 { grid-column: 1 / -1; }
+
+  .seg {
+    display: inline-flex;
+    border: 1px solid var(--border);
+    border-radius: 4px;
+    overflow: hidden;
+    width: 100%;
+  }
+  .seg button {
+    flex: 1;
+    background: transparent;
+    border: none;
+    border-left: 1px solid var(--border);
+    border-radius: 0;
+    color: var(--text-dim);
+    cursor: pointer;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+    padding: 7px 8px;
+    font-size: 11px;
+  }
+  .seg button:first-child { border-left: none; }
+  .seg button.active { color: var(--accent); background: var(--accent-glow); }
+  .seg button.buy.active { color: var(--up); }
+  .seg button.sell.active { color: var(--down); }
+
+  .hint {
+    font-size: 11px;
+    color: var(--text-muted);
+    margin-top: 4px;
+  }
+  .hint.up { color: var(--up); }
+  .hint.down { color: var(--down); }
+  .hint.warn { color: var(--amber); }
+
+  .check-row {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    font-size: 12px;
+    color: var(--text-dim);
+    margin-top: 8px;
+  }
+  .check-row input { width: auto; }
+
+  .kpi-grid {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 10px;
+  }
+  @media (min-width: 1100px) {
+    .kpi-grid { grid-template-columns: 1fr 1fr 1fr; }
+  }
+  .kpi {
+    background: var(--surface2);
+    border: 1px solid var(--border);
+    border-radius: 4px;
+    padding: 10px 12px;
+  }
+  .kpi__label {
+    font-size: 10px;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    color: var(--text-muted);
+    margin-bottom: 4px;
+  }
+  .kpi__value {
+    font-size: 15px;
+    color: var(--text);
+    font-variant-numeric: tabular-nums;
+  }
+  .kpi__value.up { color: var(--up); }
+  .kpi__value.down { color: var(--down); }
+  .kpi__value.warn { color: var(--amber); }
+  .kpi__sub {
+    font-size: 11px;
+    color: var(--text-muted);
+    margin-top: 2px;
+  }
+
+  .warn-list {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+  }
+  .warn-item {
+    border: 1px solid var(--amber);
+    color: var(--amber);
+    background: rgba(184, 152, 88, 0.08);
+    border-radius: 4px;
+    padding: 8px 10px;
+    font-size: 12px;
+  }
+  .warn-item.bad {
+    border-color: var(--down);
+    color: var(--down);
+    background: rgba(184, 120, 120, 0.08);
+  }
+
+  .actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    margin-top: 4px;
+  }
+  .run-btn {
+    background: var(--accent);
+    border: none;
+    border-radius: 4px;
+    color: var(--run-btn-text);
+    cursor: pointer;
+    font-size: 12px;
+    font-weight: 600;
+    letter-spacing: 0.08em;
+    padding: 9px 12px;
+    text-transform: uppercase;
+  }
+  .run-btn:hover { opacity: 0.88; }
+  .run-btn:disabled { opacity: 0.45; cursor: not-allowed; }
+  .run-btn--ghost {
+    background: transparent;
+    border: 1px solid var(--border-light);
+    color: var(--text-dim);
+  }
+  .run-btn--ghost:hover { border-color: var(--accent-dim); color: var(--text); opacity: 1; }
+
+  .spark-wrap {
+    height: 56px;
+    margin-top: 8px;
+  }
+  .spark-wrap svg { width: 100%; height: 100%; display: block; }
+  .spark-empty {
+    font-size: 11px;
+    color: var(--text-muted);
+    padding-top: 16px;
+  }
+
+  .qty-dual {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 8px;
+    margin-top: 6px;
+  }
+  .qty-chip {
+    background: var(--surface2);
+    border: 1px solid var(--border);
+    border-radius: 4px;
+    padding: 8px 10px;
+  }
+  .qty-chip__label {
+    font-size: 10px;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+    color: var(--text-muted);
+  }
+  .qty-chip__value { margin-top: 2px; color: var(--text); }
+
+  /* Export ticket (offscreen staging) */
+  .ticket-stage {
+    position: fixed;
+    left: -10000px;
+    top: 0;
+    width: 420px;
+    pointer-events: none;
+    z-index: -1;
+  }
+  .ticket {
+    background: #dde3dd;
+    color: #0d0f0e;
+    border: 1px solid #b8beb8;
+    border-radius: 6px;
+    padding: 18px 18px 14px;
+    font-family: 'Consolas', 'Courier New', monospace;
+    width: 420px;
+  }
+  .ticket__head {
+    display: flex;
+    justify-content: space-between;
+    gap: 12px;
+    align-items: flex-start;
+    margin-bottom: 14px;
+    padding-bottom: 10px;
+    border-bottom: 1px solid #b8beb8;
+  }
+  .ticket__brand {
+    font-size: 12px;
+    letter-spacing: 0.1em;
+    text-transform: uppercase;
+    color: #4a6a4a;
+    font-weight: 700;
+  }
+  .ticket__meta {
+    font-size: 10px;
+    color: #4a504a;
+    text-align: right;
+    line-height: 1.5;
+  }
+  .ticket__side {
+    font-size: 28px;
+    font-weight: 700;
+    letter-spacing: 0.08em;
+    margin-bottom: 4px;
+  }
+  .ticket__side.buy { color: #3a7a5a; }
+  .ticket__side.sell { color: #8a4040; }
+  .ticket__route {
+    font-size: 15px;
+    font-weight: 700;
+    margin-bottom: 2px;
+  }
+  .ticket__route-name {
+    font-size: 11px;
+    color: #4a504a;
+    margin-bottom: 12px;
+  }
+  .ticket-grid {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 8px 12px;
+    margin-bottom: 12px;
+  }
+  .ticket-grid .lbl {
+    font-size: 10px;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+    color: #4a504a;
+  }
+  .ticket-grid .val {
+    font-size: 13px;
+    margin-top: 1px;
+  }
+  .ticket__risk {
+    border-top: 1px dashed #b8beb8;
+    padding-top: 10px;
+    margin-top: 4px;
+    margin-bottom: 10px;
+  }
+  .ticket__foot {
+    border-top: 1px solid #b8beb8;
+    padding-top: 10px;
+    font-size: 10px;
+    color: #4a504a;
+    line-height: 1.5;
+  }
+  .copy-toast {
+    position: fixed;
+    bottom: 16px;
+    right: 16px;
+    background: var(--surface);
+    border: 1px solid var(--accent-dim);
+    color: var(--accent);
+    padding: 8px 12px;
+    border-radius: 4px;
+    font-size: 12px;
+    opacity: 0;
+    pointer-events: none;
+    transition: opacity 0.2s;
+    z-index: 50;
+  }
+  .copy-toast.show { opacity: 1; }
+</style>
+</head>
+<body>
+<div class="gate" id="gate">
+  <p id="gateMsg">Loading…</p>
+  <button type="button" class="gate-btn" id="gateRefresh" hidden>Refresh</button>
+</div>
+
+<div class="app" id="app" hidden>
+  <aside class="panel panel-left">
+    <header class="page-head">
+      <h1>FFA Pre-Trade</h1>
+      <p class="sub" id="headMeta">Curve loading…</p>
+    </header>
+
+    <section class="card">
+      <div class="card-title">Trade</div>
+      <div class="field">
+        <label for="routeSelect">Route</label>
+        <select id="routeSelect"></select>
+      </div>
+      <div class="params-grid">
+        <div class="field">
+          <label for="unitSelect">Unit</label>
+          <select id="unitSelect"></select>
+        </div>
+        <div class="field">
+          <label for="contractSelect">Contract</label>
+          <select id="contractSelect"></select>
+        </div>
+      </div>
+      <div class="hint" id="marketHint">—</div>
+      <div class="field" id="flatRateField" hidden>
+        <label for="flatRate">Flat rate ($/t) for WS → $/t</label>
+        <input id="flatRate" type="number" step="0.01" min="0" placeholder="Optional">
+      </div>
+      <div class="field" style="margin-top:10px">
+        <label>Side</label>
+        <div class="seg" id="sideSeg">
+          <button type="button" class="buy active" data-side="buy">Buy</button>
+          <button type="button" class="sell" data-side="sell">Sell</button>
+        </div>
+      </div>
+      <div class="params-grid" style="margin-top:10px">
+        <div class="field">
+          <label for="entryPrice">Entry price</label>
+          <input id="entryPrice" type="number" step="any">
+        </div>
+        <div class="field">
+          <label for="lots">Lots</label>
+          <input id="lots" type="number" step="1" min="1" value="5">
+        </div>
+      </div>
+      <div class="field" id="basisField">
+        <label>Quantity basis (Q / Cal)</label>
+        <div class="seg" id="basisSeg">
+          <button type="button" class="active" data-basis="per_month">Per month</button>
+          <button type="button" data-basis="total">Total</button>
+        </div>
+        <div class="qty-dual">
+          <div class="qty-chip">
+            <div class="qty-chip__label">Per month</div>
+            <div class="qty-chip__value" id="qtyPerMonth">—</div>
+          </div>
+          <div class="qty-chip">
+            <div class="qty-chip__label">Total</div>
+            <div class="qty-chip__value" id="qtyTotal">—</div>
+          </div>
+        </div>
+      </div>
+      <div class="params-grid">
+        <div class="field">
+          <label for="targetPrice">Target</label>
+          <input id="targetPrice" type="number" step="any">
+        </div>
+        <div class="field">
+          <label for="stopPrice">Stop</label>
+          <input id="stopPrice" type="number" step="any">
+        </div>
+      </div>
+      <div class="params-grid">
+        <div class="field">
+          <label for="clearing">Clearing</label>
+          <select id="clearing">
+            <option value="Cleared EEX">Cleared · EEX</option>
+            <option value="Cleared ICE">Cleared · ICE</option>
+            <option value="Cleared SGX">Cleared · SGX</option>
+            <option value="OTC">OTC</option>
+          </select>
+        </div>
+        <div class="field">
+          <label for="validity">Validity</label>
+          <select id="validity">
+            <option value="GTC">GTC</option>
+            <option value="Day">Day</option>
+            <option value="Until">Until time</option>
+          </select>
+        </div>
+      </div>
+      <div class="field" id="untilField" hidden>
+        <label for="untilTime">Valid until (Athens)</label>
+        <input id="untilTime" type="datetime-local">
+      </div>
+    </section>
+
+    <section class="card">
+      <div class="card-title">Risk & costs</div>
+      <div class="params-grid">
+        <div class="field">
+          <label for="marginPct">Initial margin %</label>
+          <input id="marginPct" type="number" step="0.1" min="5" max="20" value="10">
+        </div>
+        <div class="field">
+          <label for="marginFixed">Margin $/lot override</label>
+          <input id="marginFixed" type="number" step="1" min="0" placeholder="Optional">
+        </div>
+        <div class="field">
+          <label for="commissionPct">Commission % / side</label>
+          <input id="commissionPct" type="number" step="0.01" min="0" value="0.25">
+        </div>
+        <div class="field">
+          <label for="accountSize">Account / risk budget $</label>
+          <input id="accountSize" type="number" step="1000" min="0" value="1000000">
+        </div>
+        <div class="field span-2">
+          <label for="maxRiskPct">Max risk % per trade</label>
+          <input id="maxRiskPct" type="number" step="0.1" min="0.1" max="100" value="1">
+        </div>
+      </div>
+    </section>
+
+    <section class="card">
+      <div class="card-title">Hedge (optional)</div>
+      <div class="params-grid">
+        <div class="field">
+          <label for="vesselName">Vessel</label>
+          <input id="vesselName" type="text" autocomplete="off">
+        </div>
+        <div class="field">
+          <label for="vesselClass">Class</label>
+          <input id="vesselClass" type="text" autocomplete="off" placeholder="VLCC / MR / Capesize…">
+        </div>
+        <div class="field span-2">
+          <label for="physicalQty">Ship days or cargo tons</label>
+          <input id="physicalQty" type="number" step="any" min="0" placeholder="Physical exposure">
+        </div>
+      </div>
+    </section>
+
+    <section class="card">
+      <div class="card-title">Ticket meta</div>
+      <div class="params-grid">
+        <div class="field">
+          <label for="brokerName">Broker</label>
+          <input id="brokerName" type="text" autocomplete="off">
+        </div>
+        <div class="field">
+          <label for="counterparty">Counterparty / clearer</label>
+          <input id="counterparty" type="text" autocomplete="off">
+        </div>
+        <div class="field span-2">
+          <label for="notes">Notes</label>
+          <textarea id="notes"></textarea>
+        </div>
+      </div>
+      <label class="check-row">
+        <input type="checkbox" id="includeRisk">
+        Include risk summary on ticket
+      </label>
+      <div class="actions">
+        <button type="button" class="run-btn" id="exportPngBtn">Export PNG</button>
+        <button type="button" class="run-btn run-btn--ghost" id="exportPdfBtn">Export PDF</button>
+        <button type="button" class="run-btn run-btn--ghost" id="copyTextBtn">Copy as text</button>
+      </div>
+    </section>
+  </aside>
+
+  <main class="panel panel-right">
+    <section class="card">
+      <div class="card-title">Live results</div>
+      <div class="kpi-grid" id="kpiGrid"></div>
+    </section>
+    <section class="card" id="warnCard" hidden>
+      <div class="card-title">Warnings</div>
+      <div class="warn-list" id="warnList"></div>
+    </section>
+    <section class="card">
+      <div class="card-title">Curve history</div>
+      <div class="hint" id="sparkMeta">—</div>
+      <div class="spark-wrap" id="sparkWrap"><div class="spark-empty">Select a wet contract</div></div>
+    </section>
+    <section class="card">
+      <div class="card-title">Distance from curve</div>
+      <div class="kpi-grid" id="distGrid"></div>
+    </section>
+  </main>
+</div>
+
+<div class="ticket-stage" id="ticketStage" aria-hidden="true"></div>
+<div class="copy-toast" id="copyToast">Copied</div>
+
+<script>
+const SUPABASE_URL = 'https://hxwahnackweyozhragli.supabase.co';
+const SUPABASE_ANON_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6Imh4d2FobmFja3dleW96aHJhZ2xpIiwicm9sZSI6ImFub24iLCJpYXQiOjE3Nzg2NjA5MTMsImV4cCI6MjA5NDIzNjkxM30.FQEt55o70i1ogRc52rI05rMbfAGzvI_RT_7B0HT-EeA';
+
+const DRY_ROUTES = [
+  { code: 'C5TC', name: 'Capesize 5TC', segment: 'Dry' },
+  { code: 'P5TC', name: 'Panamax 5TC', segment: 'Dry' },
+  { code: 'S10TC', name: 'Supramax 10TC', segment: 'Dry' },
+  { code: 'S11TC', name: 'Supramax 11TC', segment: 'Dry' },
+  { code: 'H38TC', name: 'Handysize 38TC', segment: 'Dry' }
+];
+
+const FALLBACK_WET = [
+  ['TD3', 'Middle East Gulf to China', 'Dirty', 'TD3C'],
+  ['TD7', 'North Sea to UK-Continent', 'Dirty', null],
+  ['TD8', 'Kuwait to Singapore', 'Dirty', null],
+  ['TD15', 'West Africa to China', 'Dirty', null],
+  ['TD19', 'Cross Mediterranean', 'Dirty', null],
+  ['TD20', 'West Africa to UK-Continent', 'Dirty', null],
+  ['TD22', 'US Gulf to China', 'Dirty', null],
+  ['TD25', 'US Gulf to ARA', 'Dirty', null],
+  ['TD28', 'West Coast Canada to China', 'Dirty', null],
+  ['TC2', 'UK-Continent to US Atlantic Coast', 'Clean', null],
+  ['TC5', 'Middle East Gulf to Japan', 'Clean', null],
+  ['TC6', 'Algeria to European Mediterranean', 'Clean', null],
+  ['TC7', 'Singapore to East Coast Australia', 'Clean', null],
+  ['TC11', 'South Korea to Singapore', 'Clean', null],
+  ['TC12', 'West Coast India to Japan', 'Clean', null],
+  ['TC14', 'US Gulf to UK-Continent', 'Clean', null],
+  ['TC15', 'Mediterranean to Far East', 'Clean', null],
+  ['TC17', 'Middle East Gulf to East Africa', 'Clean', null],
+  ['TC18', 'US Gulf to Brazil', 'Clean', null],
+  ['TC20', 'Middle East Gulf to UK-Continent', 'Clean', null],
+  ['TC23', 'ARA to UK-Continent', 'Clean', null]
+].map((r) => ({ code: r[0], name: r[1], segment: r[2], curve_code: r[3] || r[0] }));
+
+const WET_LOT_SIZE = 1000;
+const DRY_LOT_SIZE = 1;
+const TICKET_SEQ_KEY = 'arctium_ffa_ticket_seq_';
+
+const sb = window.supabase
+  ? supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY)
+  : null;
+
+const gate = document.getElementById('gate');
+const gateMsg = document.getElementById('gateMsg');
+const gateRefresh = document.getElementById('gateRefresh');
+const app = document.getElementById('app');
+const headMeta = document.getElementById('headMeta');
+
+let wetRoutes = [];
+let curveRows = []; // latest curves
+let selectedMarket = null; // current contract row
+let sparkPoints = [];
+let sparkHistory = {}; // product|unit|tenor -> [{d,v}]
+let side = 'buy';
+let qtyBasis = 'per_month';
+let loadGen = 0;
+let suppressRecalc = false;
+let lastCalc = null;
+let previewSample = false;
+
+function isOfflineShell() {
+  const host = location.hostname;
+  return location.protocol === 'file:' || host === 'localhost' || host === '127.0.0.1' || host === '';
+}
+
+function periodMeta(assessIso, tenor) {
+  const months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+  const [ay, am] = assessIso.split('-').map(Number);
+  const yy = (y) => String(y).slice(2);
+  const stamp = (y, m0) => {
+    const d = new Date(Date.UTC(y, m0, 1));
+    return d.toISOString().slice(0, 10);
+  };
+  if (tenor === 'BALMO' || tenor === 'CURMON') {
+    return { period_type: tenor === 'CURMON' ? 'curmon' : 'balmo', period_start: stamp(ay, am - 1), period_label: months[am - 1] + ' ' + yy(ay) };
+  }
+  const mMatch = /^\+(\d+)_M$/.exec(tenor);
+  if (mMatch) {
+    const add = Number(mMatch[1]);
+    const d = new Date(Date.UTC(ay, am - 1 + add, 1));
+    return { period_type: 'month', period_start: stamp(d.getUTCFullYear(), d.getUTCMonth()), period_label: months[d.getUTCMonth()] + ' ' + yy(d.getUTCFullYear()) };
+  }
+  const qMatch = /^\+(\d+)Q$/.exec(tenor);
+  if (qMatch) {
+    const add = Number(qMatch[1]);
+    const baseQ = Math.floor((am - 1) / 3);
+    const qIndex = baseQ + add;
+    const year = ay + Math.floor(qIndex / 4);
+    const q = ((qIndex % 4) + 4) % 4;
+    return { period_type: 'quarter', period_start: stamp(year, q * 3), period_label: 'Q' + (q + 1) + ' ' + yy(year) };
+  }
+  const cMatch = /^\+(\d+)CAL$/.exec(tenor);
+  if (cMatch) {
+    const year = ay + Number(cMatch[1]);
+    return { period_type: 'cal', period_start: year + '-01-01', period_label: 'Cal ' + yy(year) };
+  }
+  return { period_type: 'month', period_start: assessIso, period_label: tenor };
+}
+
+function buildPreviewCurves() {
+  const assess = '2026-12-16';
+  const tenors = ['BALMO', '+1_M', '+2_M', '+3_M', '+1Q', '+2Q', '+1CAL', '+2CAL'];
+  // Sample curve for every wet route in the dropdown (not a short subset)
+  const products = FALLBACK_WET.map((r, i) => {
+    const product = r.curve_code || r.code;
+    const base = r.segment === 'Clean' ? 22 + (i % 8) * 1.35 : 18 + (i % 9) * 3.8;
+    const ch = (i % 2 === 0 ? 1 : -1) * (0.1 + (i % 5) * 0.05);
+    return [product, Math.round(base * 100) / 100, Math.round(ch * 100) / 100];
+  });
+  const rows = [];
+  const hist = {};
+  products.forEach(([product, base, ch], pi) => {
+    tenors.forEach((tenor, ti) => {
+      const meta = periodMeta(assess, tenor);
+      const value = Math.round((base + ti * 0.55 + pi * 0.1) * 100) / 100;
+      const change = Math.round(((ti % 2 === 0 ? 1 : -1) * (Math.abs(ch) + ti * 0.02)) * 100) / 100;
+      rows.push({
+        assess_date: assess,
+        product,
+        kind: 'wet_ffa',
+        unit: '$/t',
+        period_type: meta.period_type,
+        period_start: meta.period_start,
+        period_label: meta.period_label,
+        tenor,
+        value,
+        change
+      });
+      if (String(product).startsWith('TC')) {
+        rows.push({
+          assess_date: assess,
+          product,
+          kind: 'wet_ffa',
+          unit: 'WS',
+          period_type: meta.period_type,
+          period_start: meta.period_start,
+          period_label: meta.period_label,
+          tenor,
+          value: Math.round((120 + ti * 3.5 + pi) * 10) / 10,
+          change: Math.round(((ti % 2 === 0 ? 1 : -1) * 1.5) * 10) / 10
+        });
+      }
+      if (ti < 3) {
+        const key = product + '|$/t|' + tenor;
+        const pts = [];
+        for (let d = 20; d >= 0; d -= 2) {
+          const dt = new Date(assess + 'T00:00:00Z');
+          dt.setUTCDate(dt.getUTCDate() - d);
+          const v = Math.round((value - change * (d / 10) + Math.sin(d) * 0.15) * 100) / 100;
+          pts.push({ d: dt.toISOString().slice(0, 10), v });
+        }
+        hist[key] = pts;
+      }
+    });
+  });
+  return { rows, hist, assess };
+}
+
+function applyLoadedData(routeList, rows, latest, preview) {
+  previewSample = !!preview;
+  sparkHistory = preview && preview.hist ? preview.hist : {};
+  curveRows = rows;
+  wetRoutes = routeList;
+  populateRoutes();
+  const preferCode = wetRoutes.find((r) => r.code === 'TD3' || r.curve_code === 'TD3C' || r.code === 'TD3C');
+  if (preferCode) $('routeSelect').value = preferCode.code;
+  populateUnits();
+  populateContracts();
+  const td3Product = curveProductFor('TD3');
+  const tc2Product = curveProductFor('TC2');
+  const td3 = curveRows.filter((r) => r.product === td3Product && r.unit === '$/t');
+  const tc2 = curveRows.filter((r) => r.product === tc2Product && r.unit === '$/t');
+  headMeta.textContent = (previewSample ? 'Preview sample · ' : '') +
+    (latest ? ('Baltic fwd · assess ' + fmtEuDate(latest) + ' · TD3C ' + td3.length + ' tenors · TC2 ' + tc2.length + ' tenors') : 'No wet curve rows');
+  showApp();
+  recalc();
+}
+
+function $(id) { return document.getElementById(id); }
+
+function showGate(msg, withRefresh) {
+  app.hidden = true;
+  gate.hidden = false;
+  gateMsg.textContent = msg;
+  gateRefresh.hidden = !withRefresh;
+}
+
+function showApp() {
+  gate.hidden = true;
+  app.hidden = false;
+}
+
+function num(v) {
+  if (v == null || v === '') return null;
+  const n = Number(v);
+  return Number.isFinite(n) ? n : null;
+}
+
+function escapeHtml(s) {
+  return String(s ?? '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;');
+}
+
+function fmtEuDate(iso) {
+  if (!iso) return '—';
+  const [y, m, d] = String(iso).slice(0, 10).split('-');
+  if (!y || !m || !d) return '—';
+  return d + '.' + m + '.' + String(y).slice(2);
+}
+
+function fmtAthensNow() {
+  try {
+    return new Intl.DateTimeFormat('en-GB', {
+      timeZone: 'Europe/Athens',
+      day: '2-digit', month: '2-digit', year: '2-digit',
+      hour: '2-digit', minute: '2-digit', hour12: false
+    }).format(new Date()).replace(',', '');
+  } catch (_) {
+    const d = new Date();
+    return String(d.getDate()).padStart(2, '0') + '.' +
+      String(d.getMonth() + 1).padStart(2, '0') + '.' +
+      String(d.getFullYear()).slice(2) + ' ' +
+      String(d.getHours()).padStart(2, '0') + ':' +
+      String(d.getMinutes()).padStart(2, '0');
+  }
+}
+
+function athensYmd() {
+  try {
+    const parts = new Intl.DateTimeFormat('en-CA', {
+      timeZone: 'Europe/Athens',
+      year: 'numeric', month: '2-digit', day: '2-digit'
+    }).formatToParts(new Date());
+    const get = (t) => parts.find((p) => p.type === t).value;
+    return get('year') + get('month') + get('day');
+  } catch (_) {
+    const d = new Date();
+    return d.getFullYear() + String(d.getMonth() + 1).padStart(2, '0') + String(d.getDate()).padStart(2, '0');
+  }
+}
+
+function fmtMoney(v, dp) {
+  const n = num(v);
+  if (n == null) return '—';
+  const d = dp == null ? 0 : dp;
+  return n.toLocaleString('en-GB', { minimumFractionDigits: d, maximumFractionDigits: d });
+}
+
+function fmtPrice(v, unit) {
+  const n = num(v);
+  if (n == null) return '—';
+  if (unit === 'WS') return n.toLocaleString('en-GB', { minimumFractionDigits: 1, maximumFractionDigits: 1 });
+  if (unit === '$/day') return n.toLocaleString('en-GB', { minimumFractionDigits: 0, maximumFractionDigits: 0 });
+  return n.toLocaleString('en-GB', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+}
+
+function fmtPct(v, dp) {
+  const n = num(v);
+  if (n == null) return '—';
+  const body = Math.abs(n).toLocaleString('en-GB', {
+    minimumFractionDigits: dp == null ? 1 : dp,
+    maximumFractionDigits: dp == null ? 1 : dp
+  }) + '%';
+  if (n > 0) return '+' + body;
+  if (n < 0) return '−' + body;
+  return body;
+}
+
+function fmtSignedMoney(v, dp) {
+  const n = num(v);
+  if (n == null) return '—';
+  const body = fmtMoney(Math.abs(n), dp);
+  if (n > 0) return '+' + body;
+  if (n < 0) return '−' + body;
+  return body;
+}
+
+function daysBetween(isoA, isoB) {
+  const a = new Date(isoA + 'T00:00:00Z');
+  const b = new Date(isoB + 'T00:00:00Z');
+  return Math.round((b - a) / 86400000);
+}
+
+function todayIso() {
+  const d = new Date();
+  return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
+}
+
+function monthsInPeriod(periodType) {
+  const t = String(periodType || '').toLowerCase();
+  if (t === 'quarter') return 3;
+  if (t === 'cal') return 12;
+  return 1;
+}
+
+function isDry(code) {
+  return DRY_ROUTES.some((r) => r.code === code);
+}
+
+function isWetDirty(seg) {
+  return String(seg || '').toLowerCase() === 'dirty';
+}
+
+function lotSizeFor(code) {
+  return isDry(code) ? DRY_LOT_SIZE : WET_LOT_SIZE;
+}
+
+function qtyUnitFor(code) {
+  return isDry(code) ? 'days' : 't';
+}
+
+function defaultUnitFor(code, availableUnits) {
+  if (isDry(code)) return '$/day';
+  if (availableUnits && availableUnits.includes('$/t')) return '$/t';
+  if (availableUnits && availableUnits.includes('WS')) return 'WS';
+  return '$/t';
+}
+
+function routeMeta(code) {
+  if (isDry(code)) return DRY_ROUTES.find((r) => r.code === code);
+  return wetRoutes.find((r) => r.code === code || r.curve_code === code) || { code, name: code, segment: code.startsWith('TC') ? 'Clean' : 'Dirty', curve_code: code };
+}
+
+function productCandidates(code) {
+  const meta = routeMeta(code);
+  const list = [code];
+  if (meta && meta.curve_code) list.push(meta.curve_code);
+  if (meta && meta.spot_code) list.push(meta.spot_code);
+  // Common Baltic alias: TD3 spot/curve often stored as TD3C
+  if (code === 'TD3') list.push('TD3C');
+  if (code === 'TD3C') list.push('TD3');
+  return [...new Set(list.filter(Boolean))];
+}
+
+function curveProductFor(code) {
+  const cands = productCandidates(code);
+  for (const p of cands) {
+    if (curveRows.some((r) => r.product === p)) return p;
+  }
+  return cands[0] || code;
+}
+
+function rowsForProductUnit(product, unit) {
+  return curveRows.filter((r) => r.product === product && r.unit === unit);
+}
+
+function availableUnits(product) {
+  const set = new Set(curveRows.filter((r) => r.product === product).map((r) => r.unit));
+  return [...set];
+}
+
+function buildDryContracts() {
+  const months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+  const now = new Date();
+  const out = [];
+  for (let i = 0; i < 6; i++) {
+    const d = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() + i, 1));
+    const y = d.getUTCFullYear();
+    const m = d.getUTCMonth();
+    out.push({
+      period_type: 'month',
+      period_start: d.toISOString().slice(0, 10),
+      period_label: months[m] + ' ' + String(y).slice(2),
+      tenor: 'M+' + i,
+      value: null,
+      change: null,
+      assess_date: null,
+      unit: '$/day',
+      manual: true
+    });
+  }
+  for (let i = 0; i < 4; i++) {
+    const d = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() + i * 3, 1));
+    const q = Math.floor(d.getUTCMonth() / 3) + 1;
+    const y = d.getUTCFullYear();
+    out.push({
+      period_type: 'quarter',
+      period_start: new Date(Date.UTC(y, (q - 1) * 3, 1)).toISOString().slice(0, 10),
+      period_label: 'Q' + q + ' ' + String(y).slice(2),
+      tenor: 'Q+' + i,
+      value: null,
+      change: null,
+      assess_date: null,
+      unit: '$/day',
+      manual: true
+    });
+  }
+  for (let i = 0; i < 3; i++) {
+    const y = now.getUTCFullYear() + i;
+    out.push({
+      period_type: 'cal',
+      period_start: y + '-01-01',
+      period_label: 'Cal ' + String(y).slice(2),
+      tenor: 'CAL+' + i,
+      value: null,
+      change: null,
+      assess_date: null,
+      unit: '$/day',
+      manual: true
+    });
+  }
+  return out;
+}
+
+function populateRoutes() {
+  const sel = $('routeSelect');
+  const dirty = wetRoutes.filter((r) => isWetDirty(r.segment) && r.code !== 'TD25x');
+  const clean = wetRoutes.filter((r) => !isWetDirty(r.segment));
+  const groups = [
+    ['Wet dirty', dirty],
+    ['Wet clean', clean],
+    ['Dry', DRY_ROUTES]
+  ];
+  sel.innerHTML = groups.map(([label, rows]) => {
+    if (!rows.length) return '';
+    return '<optgroup label="' + escapeHtml(label) + '">' +
+      rows.map((r) => '<option value="' + escapeHtml(r.code) + '">' + escapeHtml(r.code + ' · ' + r.name) + '</option>').join('') +
+      '</optgroup>';
+  }).join('');
+  if (!sel.value) {
+    const prefer = dirty.find((r) => r.code === 'TD3' || r.curve_code === 'TD3C') || dirty[0] || clean[0] || DRY_ROUTES[0];
+    if (prefer) sel.value = prefer.code;
+  }
+}
+
+function populateUnits() {
+  const code = $('routeSelect').value;
+  const sel = $('unitSelect');
+  if (isDry(code)) {
+    sel.innerHTML = '<option value="$/day">$/day</option>';
+    sel.value = '$/day';
+    sel.disabled = true;
+    return;
+  }
+  sel.disabled = false;
+  const product = curveProductFor(code);
+  const units = availableUnits(product);
+  const list = units.length ? units : ['$/t', 'WS'];
+  // Prefer $/t first
+  list.sort((a, b) => (a === '$/t' ? -1 : b === '$/t' ? 1 : a.localeCompare(b)));
+  sel.innerHTML = list.map((u) => '<option value="' + escapeHtml(u) + '">' + escapeHtml(u) + '</option>').join('');
+  sel.value = defaultUnitFor(code, list);
+}
+
+function populateContracts() {
+  const code = $('routeSelect').value;
+  const unit = $('unitSelect').value;
+  const sel = $('contractSelect');
+  let rows;
+  if (isDry(code)) {
+    rows = buildDryContracts();
+  } else {
+    const product = curveProductFor(code);
+    rows = rowsForProductUnit(product, unit)
+      .slice()
+      .sort((a, b) => String(a.period_start || '').localeCompare(String(b.period_start || '')) || String(a.tenor || '').localeCompare(String(b.tenor || '')));
+  }
+  if (!rows.length) {
+    sel.innerHTML = '<option value="">No contracts</option>';
+    selectedMarket = null;
+    updateMarketHint();
+    return;
+  }
+  sel.innerHTML = rows.map((r, i) =>
+    '<option value="' + i + '">' + escapeHtml(r.period_label || r.tenor || ('#' + i)) + '</option>'
+  ).join('');
+  sel._rows = rows;
+  sel.value = '0';
+  onContractChange(true);
+}
+
+function updateMarketHint() {
+  const el = $('marketHint');
+  const flatField = $('flatRateField');
+  const unit = $('unitSelect').value;
+  flatField.hidden = unit !== 'WS';
+
+  if (!selectedMarket) {
+    el.textContent = isDry($('routeSelect').value)
+      ? 'Dry curve not stored — enter market / entry price manually'
+      : 'No curve row for this contract';
+    el.className = 'hint warn';
+    return;
+  }
+  if (selectedMarket.manual || selectedMarket.value == null) {
+    el.textContent = 'Manual market price — dry / no assessment';
+    el.className = 'hint warn';
+    return;
+  }
+  const ch = num(selectedMarket.change);
+  const chCls = ch == null ? '' : ch > 0 ? 'up' : ch < 0 ? 'down' : '';
+  const chTxt = ch == null ? '—' : ((ch > 0 ? '+' : ch < 0 ? '−' : '') + fmtPrice(Math.abs(ch), selectedMarket.unit));
+  el.innerHTML = 'Market <strong>' + escapeHtml(fmtPrice(selectedMarket.value, selectedMarket.unit)) + '</strong> ' +
+    escapeHtml(selectedMarket.unit) +
+    ' · Δ ' + '<span class="' + chCls + '">' + escapeHtml(chTxt) + '</span>' +
+    ' · assess ' + escapeHtml(fmtEuDate(selectedMarket.assess_date));
+  el.className = 'hint';
+}
+
+function onContractChange(fillPrices) {
+  const sel = $('contractSelect');
+  const rows = sel._rows || [];
+  const idx = Number(sel.value);
+  selectedMarket = rows[idx] || null;
+  updateMarketHint();
+  if (fillPrices && selectedMarket && selectedMarket.value != null) {
+    suppressRecalc = true;
+    $('entryPrice').value = selectedMarket.value;
+    if (!$('targetPrice').value) $('targetPrice').value = '';
+    if (!$('stopPrice').value) $('stopPrice').value = '';
+    suppressRecalc = false;
+  }
+  loadSparkline();
+  recalc();
+}
+
+function onRouteOrUnitChange() {
+  populateUnits();
+  populateContracts();
+}
+
+async function sessionIsOps(session) {
+  const email = String((session.user && session.user.email) || '').toLowerCase();
+  if (email.startsWith('ops@')) return true;
+  const { data, error } = await sb.from('profiles').select('role').eq('id', session.user.id).maybeSingle();
+  if (error || !data) return false;
+  return String(data.role || '').toLowerCase() === 'ops';
+}
+
+function loadPreview() {
+  const sample = buildPreviewCurves();
+  // Full wet list + dry (dry are added in populateRoutes from DRY_ROUTES)
+  applyLoadedData(FALLBACK_WET.slice(), sample.rows, sample.assess, { hist: sample.hist });
+}
+
+async function loadCurves() {
+  const gen = ++loadGen;
+  showGate('Loading FFA curves…', false);
+  try {
+    // Offline / no client → sample data so the calculator is usable to review
+    if (!sb || isOfflineShell()) {
+      if (gen !== loadGen) return;
+      loadPreview();
+      return;
+    }
+    const { data: { session } } = await sb.auth.getSession();
+    if (gen !== loadGen) return;
+    if (!session) {
+      // Temporary: allow unsigned preview so the UI can be checked without login
+      loadPreview();
+      return;
+    }
+    if (await sessionIsOps(session)) {
+      showGate('Admin access only', false);
+      return;
+    }
+
+    const [routesRes, latestRes] = await Promise.all([
+      sb.from('ffa_routes').select('code,name,segment,vessel_class,size_kt,sort_order,spot_code').order('sort_order'),
+      sb.from('fwd_curves_latest').select('assess_date,product,kind,unit,period_type,period_start,period_label,tenor,value,change').eq('kind', 'wet_ffa')
+    ]);
+    if (gen !== loadGen) return;
+    if (latestRes.error) throw latestRes.error;
+
+    const rows = (latestRes.data || []).map((r) => ({
+      assess_date: r.assess_date,
+      product: r.product,
+      kind: r.kind,
+      unit: r.unit,
+      period_type: r.period_type,
+      period_start: r.period_start,
+      period_label: r.period_label,
+      tenor: r.tenor,
+      value: num(r.value),
+      change: num(r.change)
+    }));
+
+    let routes;
+    if (routesRes.error || !routesRes.data || !routesRes.data.length) {
+      const products = [...new Set(rows.map((r) => r.product))];
+      routes = FALLBACK_WET.filter((r) => products.includes(r.curve_code) || products.includes(r.code));
+      if (!routes.length) {
+        routes = products.map((p) => ({
+          code: p,
+          name: p,
+          segment: String(p).startsWith('TC') ? 'Clean' : 'Dirty',
+          curve_code: p
+        }));
+      }
+    } else {
+      routes = routesRes.data
+        .filter((r) => r.code !== 'TD25x')
+        .map((r) => ({
+          code: r.code,
+          name: r.name,
+          segment: r.segment,
+          curve_code: r.code,
+          spot_code: r.spot_code || null,
+          vessel_class: r.vessel_class,
+          size_kt: r.size_kt
+        }));
+      const known = new Set(routes.flatMap((r) => [r.code, r.curve_code, r.spot_code].filter(Boolean)));
+      [...new Set(rows.map((r) => r.product))].forEach((p) => {
+        if (known.has(p)) return;
+        if (p === 'TD3C' && known.has('TD3')) return;
+        routes.push({
+          code: p,
+          name: p,
+          segment: String(p).startsWith('TC') ? 'Clean' : 'Dirty',
+          curve_code: p,
+          spot_code: null
+        });
+      });
+    }
+
+    const assessDates = [...new Set(rows.map((r) => r.assess_date).filter(Boolean))].sort();
+    const latest = assessDates[assessDates.length - 1] || null;
+    // Temporarily stash rows so curveProductFor works during header build
+    curveRows = rows;
+    wetRoutes = routes;
+    applyLoadedData(routes, rows, latest, null);
+  } catch (err) {
+    if (gen !== loadGen) return;
+    // Fall back to preview so offline review still works
+    console.warn('ffacalc load failed, using preview', err);
+    loadPreview();
+  }
+}
+
+async function loadSparkline() {
+  const wrap = $('sparkWrap');
+  const meta = $('sparkMeta');
+  sparkPoints = [];
+  const code = $('routeSelect').value;
+  if (isDry(code) || !selectedMarket || selectedMarket.manual) {
+    wrap.innerHTML = '<div class="spark-empty">No stored history for dry / manual</div>';
+    meta.textContent = '—';
+    return;
+  }
+  const product = curveProductFor(code);
+  const unit = $('unitSelect').value;
+  const tenor = selectedMarket.tenor;
+  const histKey = product + '|' + unit + '|' + tenor;
+
+  if (previewSample || !sb) {
+    sparkPoints = sparkHistory[histKey] || [];
+    meta.textContent = sparkPoints.length
+      ? (product + ' ' + (selectedMarket.period_label || tenor) + ' · sample ' + sparkPoints.length + ' prints')
+      : 'No sample history';
+    renderSpark();
+    return;
+  }
+
+  wrap.innerHTML = '<div class="spark-empty">Loading…</div>';
+  try {
+    const since = new Date();
+    since.setUTCDate(since.getUTCDate() - 120);
+    const sinceIso = since.toISOString().slice(0, 10);
+    const { data, error } = await sb.from('fwd_curves')
+      .select('assess_date,value')
+      .eq('kind', 'wet_ffa')
+      .eq('product', product)
+      .eq('unit', unit)
+      .eq('tenor', tenor)
+      .gte('assess_date', sinceIso)
+      .order('assess_date', { ascending: true });
+    if (error) throw error;
+    sparkPoints = (data || [])
+      .map((r) => ({ d: r.assess_date, v: num(r.value) }))
+      .filter((p) => p.v != null);
+    meta.textContent = sparkPoints.length
+      ? (product + ' ' + (selectedMarket.period_label || tenor) + ' · ' + sparkPoints.length + ' prints')
+      : 'No history';
+    renderSpark();
+  } catch (err) {
+    wrap.innerHTML = '<div class="spark-empty">History unavailable</div>';
+    meta.textContent = err && err.message ? err.message : 'Error';
+  }
+}
+
+function renderSpark() {
+  const wrap = $('sparkWrap');
+  if (sparkPoints.length < 2) {
+    wrap.innerHTML = '<div class="spark-empty">Needs at least two prints</div>';
+    return;
+  }
+  const w = 400;
+  const h = 56;
+  const pad = 4;
+  const vals = sparkPoints.map((p) => p.v);
+  const min = Math.min(...vals);
+  const max = Math.max(...vals);
+  const span = max - min || 1;
+  const coords = sparkPoints.map((p, i) => {
+    const x = pad + (i / (sparkPoints.length - 1)) * (w - pad * 2);
+    const y = pad + (1 - (p.v - min) / span) * (h - pad * 2);
+    return [x, y];
+  });
+  const line = coords.map((c, i) => (i ? 'L' : 'M') + c[0].toFixed(1) + ' ' + c[1].toFixed(1)).join(' ');
+  const last = sparkPoints[sparkPoints.length - 1].v;
+  const first = sparkPoints[0].v;
+  const up = last >= first;
+  const stroke = up ? 'var(--up)' : 'var(--down)';
+  const area = line + ' L' + coords[coords.length - 1][0].toFixed(1) + ' ' + (h - pad) +
+    ' L' + coords[0][0].toFixed(1) + ' ' + (h - pad) + ' Z';
+  wrap.innerHTML = '<svg viewBox="0 0 ' + w + ' ' + h + '" preserveAspectRatio="none">' +
+    '<path d="' + area + '" fill="' + stroke + '" opacity="0.12"></path>' +
+    '<path d="' + line + '" fill="none" stroke="' + stroke + '" stroke-width="2" vector-effect="non-scaling-stroke"></path>' +
+    '</svg>';
+}
+
+function readInputs() {
+  const code = $('routeSelect').value;
+  const unit = $('unitSelect').value;
+  const meta = routeMeta(code);
+  const months = selectedMarket ? monthsInPeriod(selectedMarket.period_type) : 1;
+  const lotsInput = num($('lots').value) || 0;
+  const perMonthLots = qtyBasis === 'per_month' ? lotsInput : (months ? lotsInput / months : lotsInput);
+  const totalLots = qtyBasis === 'total' ? lotsInput : lotsInput * months;
+  const lotSize = lotSizeFor(code);
+  const qtyPerMonth = perMonthLots * lotSize;
+  const qtyTotal = totalLots * lotSize;
+  const entry = num($('entryPrice').value);
+  const target = num($('targetPrice').value);
+  const stop = num($('stopPrice').value);
+  const market = selectedMarket && selectedMarket.value != null ? selectedMarket.value : null;
+  const flat = num($('flatRate').value);
+  const commissionPct = (num($('commissionPct').value) || 0) / 100;
+  const marginPct = (num($('marginPct').value) || 0) / 100;
+  const marginFixed = num($('marginFixed').value);
+  const account = num($('accountSize').value) || 0;
+  const maxRiskPct = (num($('maxRiskPct').value) || 0) / 100;
+  const physical = num($('physicalQty').value);
+
+  function toDollarUnit(price) {
+    if (price == null) return null;
+    if (unit === 'WS') {
+      if (flat == null) return null;
+      return price / 100 * flat;
+    }
+    return price;
+  }
+
+  return {
+    code, unit, meta, months, lotsInput, perMonthLots, totalLots, lotSize,
+    qtyPerMonth, qtyTotal, entry, target, stop, market, flat,
+    commissionPct, marginPct, marginFixed, account, maxRiskPct, physical,
+    entryUsd: toDollarUnit(entry),
+    targetUsd: toDollarUnit(target),
+    stopUsd: toDollarUnit(stop),
+    marketUsd: toDollarUnit(market),
+    side, qtyBasis,
+    periodLabel: selectedMarket ? (selectedMarket.period_label || selectedMarket.tenor) : '—',
+    periodType: selectedMarket ? selectedMarket.period_type : 'month',
+    assessDate: selectedMarket ? selectedMarket.assess_date : null,
+    change: selectedMarket ? selectedMarket.change : null
+  };
+}
+
+function pnlAt(entryUsd, exitUsd, qty, commissionPct, sideName) {
+  if (entryUsd == null || exitUsd == null || !qty) return null;
+  const raw = sideName === 'sell'
+    ? (entryUsd - exitUsd) * qty
+    : (exitUsd - entryUsd) * qty;
+  const entryComm = Math.abs(entryUsd * qty) * commissionPct;
+  const exitComm = Math.abs(exitUsd * qty) * commissionPct;
+  return raw - entryComm - exitComm;
+}
+
+function calc() {
+  const i = readInputs();
+  const warnings = [];
+  const qtyLabel = qtyUnitFor(i.code);
+
+  $('qtyPerMonth').textContent = fmtMoney(i.qtyPerMonth, 0) + ' ' + qtyLabel + ' (' + fmtMoney(i.perMonthLots, 2) + ' lots)';
+  $('qtyTotal').textContent = fmtMoney(i.qtyTotal, 0) + ' ' + qtyLabel + ' (' + fmtMoney(i.totalLots, 2) + ' lots)';
+
+  if (i.unit === 'WS' && i.flat == null) {
+    warnings.push({ level: 'warn', text: 'WS selected without flat rate — $/t conversions and $ P&L unavailable' });
+  }
+
+  if (i.entry != null && i.stop != null) {
+    if (i.side === 'buy' && i.stop >= i.entry) warnings.push({ level: 'bad', text: 'Stop is not below entry for a buy' });
+    if (i.side === 'sell' && i.stop <= i.entry) warnings.push({ level: 'bad', text: 'Stop is not above entry for a sell' });
+  }
+  if (i.entry != null && i.target != null) {
+    if (i.side === 'buy' && i.target <= i.entry) warnings.push({ level: 'bad', text: 'Target is not above entry for a buy' });
+    if (i.side === 'sell' && i.target >= i.entry) warnings.push({ level: 'bad', text: 'Target is not below entry for a sell' });
+  }
+
+  if (i.assessDate) {
+    const age = daysBetween(i.assessDate, todayIso());
+    if (age > 3) warnings.push({ level: 'warn', text: 'Curve assessment is ' + age + ' days old (' + fmtEuDate(i.assessDate) + ')' });
+  }
+
+  function dist(price) {
+    if (price == null || i.market == null || !i.market) return null;
+    const d = price - i.market;
+    return { abs: d, pct: d / i.market * 100 };
+  }
+
+  ['entry', 'target', 'stop'].forEach((key) => {
+    const d = dist(i[key]);
+    if (d && Math.abs(d.pct) > 10) {
+      warnings.push({ level: 'warn', text: key.charAt(0).toUpperCase() + key.slice(1) + ' is ' + fmtPct(d.pct) + ' from today\'s curve' });
+    }
+  });
+
+  const notional = i.entryUsd != null ? i.entryUsd * i.qtyTotal : null;
+  const pnlTarget = pnlAt(i.entryUsd, i.targetUsd, i.qtyTotal, i.commissionPct, i.side);
+  const pnlStop = pnlAt(i.entryUsd, i.stopUsd, i.qtyTotal, i.commissionPct, i.side);
+  const pnlTargetPct = notional ? (pnlTarget / Math.abs(notional)) * 100 : null;
+  const pnlStopPct = notional ? (pnlStop / Math.abs(notional)) * 100 : null;
+
+  const rr = (pnlTarget != null && pnlStop != null && pnlStop < 0 && pnlTarget > 0)
+    ? (pnlTarget / Math.abs(pnlStop))
+    : null;
+
+  // Sensitivity: $1/t wet or $1000/day dry
+  let sens = null;
+  if (i.qtyTotal) {
+    if (isDry(i.code)) sens = 1000 * i.qtyTotal;
+    else if (i.unit === 'WS') {
+      if (i.flat != null) sens = (1 / 100 * i.flat) * i.qtyTotal;
+    } else sens = 1 * i.qtyTotal;
+  }
+
+  let margin = null;
+  if (i.marginFixed != null && i.marginFixed > 0) margin = i.marginFixed * i.totalLots;
+  else if (notional != null) margin = Math.abs(notional) * i.marginPct;
+
+  const rom = (margin && pnlTarget != null && margin !== 0) ? (pnlTarget / margin) * 100 : null;
+
+  // Breakeven after round-trip commission (in display unit)
+  let breakeven = null;
+  if (i.entry != null) {
+    // In $ terms then convert back if needed
+    if (i.unit === 'WS' && i.flat == null) {
+      // commission in WS points ≈ entry * 2 * commissionPct (approx on WS notional)
+      const shift = i.entry * 2 * i.commissionPct;
+      breakeven = i.side === 'buy' ? i.entry + shift : i.entry - shift;
+    } else if (i.entryUsd != null) {
+      const shiftUsd = i.entryUsd * 2 * i.commissionPct;
+      const beUsd = i.side === 'buy' ? i.entryUsd + shiftUsd : i.entryUsd - shiftUsd;
+      if (i.unit === 'WS' && i.flat) breakeven = beUsd / i.flat * 100;
+      else breakeven = beUsd;
+    }
+  }
+
+  // Position sizing from stop loss
+  let maxLots = null;
+  let recommendedLots = null;
+  const riskBudget = i.account * i.maxRiskPct;
+  if (i.entryUsd != null && i.stopUsd != null && i.lotSize && riskBudget > 0) {
+    const lossPerLotUnit = Math.abs(i.entryUsd - i.stopUsd) * i.lotSize;
+    const commPerLotUnit = (Math.abs(i.entryUsd) + Math.abs(i.stopUsd)) * i.lotSize * i.commissionPct;
+    const totalLossPerLot = lossPerLotUnit + commPerLotUnit;
+    if (totalLossPerLot > 0) {
+      // max total lots
+      const maxTotalLots = riskBudget / totalLossPerLot;
+      maxLots = qtyBasis === 'per_month' ? maxTotalLots / i.months : maxTotalLots;
+      recommendedLots = Math.floor(maxLots * 100) / 100;
+    }
+  }
+
+  if (recommendedLots != null && i.lotsInput > recommendedLots + 1e-9) {
+    warnings.push({
+      level: 'bad',
+      text: 'Size above risk budget — max ' + fmtMoney(recommendedLots, 2) + ' lots (' + qtyBasis.replace('_', ' ') + ') for ' + fmtPct(i.maxRiskPct * 100, 1) + ' of account'
+    });
+  }
+
+  let hedgeRatio = null;
+  if (i.physical != null && i.physical > 0 && i.qtyTotal > 0) {
+    hedgeRatio = i.qtyTotal / i.physical;
+  }
+
+  lastCalc = {
+    i, warnings, notional, pnlTarget, pnlStop, pnlTargetPct, pnlStopPct, rr,
+    sens, margin, rom, breakeven, maxLots, recommendedLots, riskBudget, hedgeRatio,
+    entryDist: dist(i.entry), targetDist: dist(i.target), stopDist: dist(i.stop)
+  };
+  return lastCalc;
+}
+
+function kpi(label, value, cls, sub) {
+  return '<div class="kpi"><div class="kpi__label">' + escapeHtml(label) + '</div>' +
+    '<div class="kpi__value' + (cls ? ' ' + cls : '') + '">' + value + '</div>' +
+    (sub ? '<div class="kpi__sub">' + sub + '</div>' : '') +
+    '</div>';
+}
+
+function pnlClass(v) {
+  if (v == null) return '';
+  if (v > 0) return 'up';
+  if (v < 0) return 'down';
+  return '';
+}
+
+function recalc() {
+  if (suppressRecalc) return;
+  const c = calc();
+  if (!c) return;
+  const i = c.i;
+  const qtyLabel = qtyUnitFor(i.code);
+  const unit = i.unit;
+  const moneyDp = 0;
+
+  const sensLabel = isDry(i.code)
+    ? 'P&L / $1,000/day'
+    : (unit === 'WS' ? 'P&L / 1 WS (via flat)' : 'P&L / $1/t');
+
+  const grid = $('kpiGrid');
+  grid.innerHTML = [
+    kpi('Total qty', fmtMoney(i.qtyTotal, 0) + ' ' + qtyLabel, '', fmtMoney(i.perMonthLots, 2) + ' lots/mth · ' + fmtMoney(i.totalLots, 2) + ' total lots'),
+    kpi('Notional', c.notional == null ? '—' : ('$' + fmtMoney(c.notional, moneyDp)), '', unit === 'WS' && i.flat == null ? 'Needs flat rate' : ('@ ' + fmtPrice(i.entry, unit) + ' ' + unit)),
+    kpi('P&L @ target', c.pnlTarget == null ? '—' : ('$' + fmtSignedMoney(c.pnlTarget, moneyDp)), pnlClass(c.pnlTarget), c.pnlTargetPct == null ? '' : fmtPct(c.pnlTargetPct) + ' of notional'),
+    kpi('P&L @ stop', c.pnlStop == null ? '—' : ('$' + fmtSignedMoney(c.pnlStop, moneyDp)), pnlClass(c.pnlStop), c.pnlStopPct == null ? '' : fmtPct(c.pnlStopPct) + ' of notional'),
+    kpi('Reward : risk', c.rr == null ? '—' : (fmtMoney(c.rr, 2) + ' : 1'), c.rr != null && c.rr >= 1 ? 'up' : (c.rr != null ? 'warn' : ''), ''),
+    kpi(sensLabel, c.sens == null ? '—' : ('$' + fmtSignedMoney(c.sens, moneyDp)), '', 'Gross, before commission'),
+    kpi('Initial margin', c.margin == null ? '—' : ('$' + fmtMoney(c.margin, moneyDp)), '', i.marginFixed != null ? ('$' + fmtMoney(i.marginFixed, 0) + '/lot') : (fmtMoney(i.marginPct * 100, 1) + '% notional')),
+    kpi('Return on margin', c.rom == null ? '—' : fmtPct(c.rom), pnlClass(c.rom), 'At target'),
+    kpi('Breakeven', c.breakeven == null ? '—' : (fmtPrice(c.breakeven, unit) + ' ' + unit), '', 'After round-trip commission'),
+    kpi('Max lots (risk)', c.recommendedLots == null ? '—' : fmtMoney(c.recommendedLots, 2), i.lotsInput > (c.recommendedLots || Infinity) ? 'warn' : '', 'Budget $' + fmtMoney(c.riskBudget, 0) + ' · entered ' + fmtMoney(i.lotsInput, 2)),
+    kpi('Hedge ratio', c.hedgeRatio == null ? '—' : fmtMoney(c.hedgeRatio, 2) + '×', '', c.hedgeRatio == null ? 'Fill physical exposure' : ('FFA ' + fmtMoney(i.qtyTotal, 0) + ' / physical ' + fmtMoney(i.physical, 0)))
+  ].join('');
+
+  const distGrid = $('distGrid');
+  function distCell(label, d) {
+    if (!d) return kpi(label, '—', '', i.market == null ? 'No market ref' : '');
+    return kpi(label, fmtSignedMoney(d.abs, unit === 'WS' ? 1 : (unit === '$/day' ? 0 : 2)) + ' ' + unit, pnlClass(d.abs), fmtPct(d.pct));
+  }
+  distGrid.innerHTML = [
+    distCell('Entry vs curve', c.entryDist),
+    distCell('Target vs curve', c.targetDist),
+    distCell('Stop vs curve', c.stopDist)
+  ].join('');
+
+  const warnCard = $('warnCard');
+  const warnList = $('warnList');
+  if (!c.warnings.length) {
+    warnCard.hidden = true;
+    warnList.innerHTML = '';
+  } else {
+    warnCard.hidden = false;
+    warnList.innerHTML = c.warnings.map((w) =>
+      '<div class="warn-item' + (w.level === 'bad' ? ' bad' : '') + '">' + escapeHtml(w.text) + '</div>'
+    ).join('');
+  }
+}
+
+function nextTicketId() {
+  const ymd = athensYmd();
+  const key = TICKET_SEQ_KEY + ymd;
+  const n = (Number(localStorage.getItem(key)) || 0) + 1;
+  localStorage.setItem(key, String(n));
+  return 'AL-' + ymd + '-' + String(n).padStart(3, '0');
+}
+
+function validityText() {
+  const v = $('validity').value;
+  if (v === 'Until') {
+    const t = $('untilTime').value;
+    return t ? ('Until ' + t.replace('T', ' ') + ' Athens') : 'Until (time TBD)';
+  }
+  return v;
+}
+
+function brokerLine() {
+  const c = lastCalc || calc();
+  const i = c.i;
+  const sideWord = i.side === 'buy' ? 'BUY' : 'SELL';
+  const lotsBit = fmtMoney(i.perMonthLots, 2) + '/mth, ' + fmtMoney(i.totalLots, 2) + ' total × ' +
+    fmtMoney(i.lotSize, 0) + ' ' + qtyUnitFor(i.code);
+  const clearing = $('clearing').value;
+  return sideWord + ' ' + fmtMoney(i.lotsInput, 2) + ' lots ' + i.code + ' ' + i.periodLabel +
+    ' (' + lotsBit + ') @ ' + fmtPrice(i.entry, i.unit) + ' ' + i.unit +
+    ', ' + clearing.toLowerCase() + ', ' + validityText();
+}
+
+function buildTicketHtml(ticketId) {
+  const c = lastCalc || calc();
+  const i = c.i;
+  const includeRisk = $('includeRisk').checked;
+  const sideWord = i.side === 'buy' ? 'BUY' : 'SELL';
+  const sideCls = i.side === 'buy' ? 'buy' : 'sell';
+  const qtyLabel = qtyUnitFor(i.code);
+  const rows = [
+    ['Contract', i.periodLabel],
+    ['Lots', fmtMoney(i.lotsInput, 2) + ' (' + i.qtyBasis.replace('_', ' ') + ')'],
+    ['Quantity', fmtMoney(i.perMonthLots, 2) + '/mth · ' + fmtMoney(i.totalLots, 2) + ' total × ' + fmtMoney(i.lotSize, 0) + ' ' + qtyLabel],
+    ['Price / limit', fmtPrice(i.entry, i.unit) + ' ' + i.unit],
+    ['Clearing', $('clearing').value],
+    ['Validity', validityText()],
+    ['Target', i.target == null ? '—' : (fmtPrice(i.target, i.unit) + ' ' + i.unit)],
+    ['Stop', i.stop == null ? '—' : (fmtPrice(i.stop, i.unit) + ' ' + i.unit)]
+  ];
+  if ($('brokerName').value) rows.push(['Broker', $('brokerName').value]);
+  if ($('counterparty').value) rows.push(['Counterparty', $('counterparty').value]);
+
+  let riskHtml = '';
+  if (includeRisk) {
+    riskHtml = '<div class="ticket__risk"><div class="ticket-grid">' +
+      [
+        ['Notional', c.notional == null ? '—' : ('$' + fmtMoney(c.notional, 0))],
+        ['P&L target', c.pnlTarget == null ? '—' : ('$' + fmtSignedMoney(c.pnlTarget, 0))],
+        ['P&L stop', c.pnlStop == null ? '—' : ('$' + fmtSignedMoney(c.pnlStop, 0))],
+        ['Margin est.', c.margin == null ? '—' : ('$' + fmtMoney(c.margin, 0))],
+        ['Account', '$' + fmtMoney(i.account, 0)],
+        ['Max risk', fmtPct(i.maxRiskPct * 100, 1)]
+      ].map(([l, v]) => '<div><div class="lbl">' + escapeHtml(l) + '</div><div class="val">' + escapeHtml(v) + '</div></div>').join('') +
+      '</div></div>';
+  }
+
+  const notes = $('notes').value.trim();
+  const hedgeBits = [];
+  if ($('vesselName').value) hedgeBits.push($('vesselName').value);
+  if ($('vesselClass').value) hedgeBits.push($('vesselClass').value);
+  if (i.physical != null) hedgeBits.push(fmtMoney(i.physical, 0) + ' physical');
+  if (c.hedgeRatio != null) hedgeBits.push('ratio ' + fmtMoney(c.hedgeRatio, 2) + '×');
+
+  const footBits = [];
+  if (hedgeBits.length) footBits.push('Hedge: ' + escapeHtml(hedgeBits.join(' · ')));
+  if (notes) footBits.push('Notes: ' + escapeHtml(notes));
+  const footHtml = footBits.length
+    ? '<div class="ticket__foot">' + footBits.join('<br>') + '</div>'
+    : '';
+
+  return '<div class="ticket" id="ticketCard">' +
+    '<div class="ticket__head"><div class="ticket__brand">Arctium Labs · FFA Order</div>' +
+    '<div class="ticket__meta">' + escapeHtml(fmtAthensNow()) + ' Athens<br>' + escapeHtml(ticketId) + '</div></div>' +
+    '<div class="ticket__side ' + sideCls + '">' + sideWord + '</div>' +
+    '<div class="ticket__route">' + escapeHtml(i.code) + '</div>' +
+    '<div class="ticket__route-name">' + escapeHtml(i.meta.name || '') + '</div>' +
+    '<div class="ticket-grid">' +
+    rows.map(([l, v]) => '<div><div class="lbl">' + escapeHtml(l) + '</div><div class="val">' + escapeHtml(v) + '</div></div>').join('') +
+    '</div>' + riskHtml + footHtml +
+    '</div>';
+}
+
+function ticketFileBase() {
+  const c = lastCalc || calc();
+  const i = c.i;
+  const sideWord = i.side === 'buy' ? 'BUY' : 'SELL';
+  const period = String(i.periodLabel || 'NA').replace(/\s+/g, '');
+  return 'FFA_' + i.code + '_' + period + '_' + sideWord + '_' + athensYmd();
+}
+
+async function captureTicketCanvas() {
+  const ticketId = nextTicketId();
+  const stage = $('ticketStage');
+  stage.innerHTML = buildTicketHtml(ticketId);
+  const card = stage.querySelector('#ticketCard');
+  await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+  if (typeof html2canvas !== 'function') throw new Error('html2canvas missing');
+  const canvas = await html2canvas(card, {
+    backgroundColor: '#dde3dd',
+    scale: 2,
+    logging: false
+  });
+  return { canvas, ticketId };
+}
+
+async function exportPng() {
+  const btn = $('exportPngBtn');
+  btn.disabled = true;
+  try {
+    const { canvas } = await captureTicketCanvas();
+    const a = document.createElement('a');
+    a.download = ticketFileBase() + '.png';
+    a.href = canvas.toDataURL('image/png');
+    a.click();
+  } catch (err) {
+    alert(err && err.message ? err.message : 'PNG export failed');
+  } finally {
+    btn.disabled = false;
+    $('ticketStage').innerHTML = '';
+  }
+}
+
+async function exportPdf() {
+  const btn = $('exportPdfBtn');
+  btn.disabled = true;
+  try {
+    if (!window.jspdf || !window.jspdf.jsPDF) throw new Error('jsPDF missing');
+    const { canvas } = await captureTicketCanvas();
+    const { jsPDF } = window.jspdf;
+    const doc = new jsPDF({ unit: 'pt', format: 'a4', compress: true });
+    const pageW = doc.internal.pageSize.getWidth();
+    const margin = 36;
+    const maxW = pageW - margin * 2;
+    const w = Math.min(maxW, 420);
+    const h = canvas.height * (w / canvas.width);
+    doc.addImage(canvas.toDataURL('image/png'), 'PNG', margin, margin, w, h);
+    doc.save(ticketFileBase() + '.pdf');
+  } catch (err) {
+    alert(err && err.message ? err.message : 'PDF export failed');
+  } finally {
+    btn.disabled = false;
+    $('ticketStage').innerHTML = '';
+  }
+}
+
+async function copyText() {
+  const text = brokerLine();
+  try {
+    await navigator.clipboard.writeText(text);
+  } catch (_) {
+    const ta = document.createElement('textarea');
+    ta.value = text;
+    document.body.appendChild(ta);
+    ta.select();
+    document.execCommand('copy');
+    ta.remove();
+  }
+  const toast = $('copyToast');
+  toast.textContent = 'Copied broker line';
+  toast.classList.add('show');
+  setTimeout(() => toast.classList.remove('show'), 1600);
+}
+
+// —— Events ——
+$('routeSelect').addEventListener('change', onRouteOrUnitChange);
+$('unitSelect').addEventListener('change', () => { populateContracts(); });
+$('contractSelect').addEventListener('change', () => onContractChange(true));
+
+$('sideSeg').addEventListener('click', (e) => {
+  const btn = e.target.closest('button[data-side]');
+  if (!btn) return;
+  side = btn.dataset.side;
+  $('sideSeg').querySelectorAll('button').forEach((b) => b.classList.toggle('active', b === btn));
+  recalc();
+});
+
+$('basisSeg').addEventListener('click', (e) => {
+  const btn = e.target.closest('button[data-basis]');
+  if (!btn) return;
+  qtyBasis = btn.dataset.basis;
+  $('basisSeg').querySelectorAll('button').forEach((b) => b.classList.toggle('active', b === btn));
+  recalc();
+});
+
+$('validity').addEventListener('change', () => {
+  $('untilField').hidden = $('validity').value !== 'Until';
+});
+
+[
+  'entryPrice', 'lots', 'targetPrice', 'stopPrice', 'flatRate',
+  'marginPct', 'marginFixed', 'commissionPct', 'accountSize', 'maxRiskPct',
+  'physicalQty', 'vesselName', 'vesselClass'
+].forEach((id) => {
+  const el = $(id);
+  el.addEventListener('input', recalc);
+  el.addEventListener('change', recalc);
+});
+
+$('exportPngBtn').addEventListener('click', exportPng);
+$('exportPdfBtn').addEventListener('click', exportPdf);
+$('copyTextBtn').addEventListener('click', copyText);
+gateRefresh.addEventListener('click', () => loadCurves());
+
+window.addEventListener('message', (ev) => {
+  const data = ev.data;
+  if (!data || data.type !== 'arctium-ui') return;
+  document.documentElement.setAttribute('data-ui-theme', data.theme === 'light' ? 'light' : 'dark');
+});
+
+try {
+  if (window.parent && window.parent !== window) {
+    const parentTheme = window.parent.document.documentElement.getAttribute('data-ui-theme');
+    if (parentTheme === 'light' || parentTheme === 'dark') {
+      document.documentElement.setAttribute('data-ui-theme', parentTheme);
+    }
+  }
+} catch (_) { /* cross-origin */ }
+
+// Worked-example helper for console verification
+window.__ffaCalcExamples = function () {
+  // Wet $/t buy
+  const wet = {
+    side: 'buy', entry: 52.40, target: 56.00, stop: 50.00,
+    lotsPerMonth: 5, months: 3, lotSize: 1000, commissionPct: 0.0025
+  };
+  const wetQty = wet.lotsPerMonth * wet.months * wet.lotSize; // 15000
+  const wetNotional = wet.entry * wetQty;
+  const wetPnlT = (wet.target - wet.entry) * wetQty - (wet.entry + wet.target) * wetQty * wet.commissionPct;
+  const wetPnlS = (wet.stop - wet.entry) * wetQty - (wet.entry + wet.stop) * wetQty * wet.commissionPct;
+
+  // Dry $/day sell
+  const dry = {
+    side: 'sell', entry: 18000, target: 16000, stop: 19500,
+    lotsPerMonth: 30, months: 1, lotSize: 1, commissionPct: 0.0025
+  };
+  const dryQty = dry.lotsPerMonth * dry.months * dry.lotSize;
+  const dryNotional = dry.entry * dryQty;
+  const dryPnlT = (dry.entry - dry.target) * dryQty - (dry.entry + dry.target) * dryQty * dry.commissionPct;
+  const dryPnlS = (dry.entry - dry.stop) * dryQty - (dry.entry + dry.stop) * dryQty * dry.commissionPct;
+
+  return {
+    wet_buy_TD3C_Q: {
+      setup: 'BUY 5 lots/mth TD3C Q (3 months) @ 52.40 $/t, target 56, stop 50, commission 0.25%/side',
+      total_qty_t: wetQty,
+      notional: wetNotional,
+      pnl_target: Math.round(wetPnlT * 100) / 100,
+      pnl_stop: Math.round(wetPnlS * 100) / 100,
+      rr: Math.round((wetPnlT / Math.abs(wetPnlS)) * 100) / 100,
+      check: {
+        qty: '5 × 3 × 1000 = 15000 t',
+        notional: '52.40 × 15000 = 786000',
+        pnl_target_gross: '(56-52.40)×15000 = 54000',
+        commission: '(52.40+56)×15000×0.0025 = 4065',
+        pnl_target_net: '54000 - 4065 = 49935',
+        pnl_stop_gross: '(50-52.40)×15000 = -36000',
+        commission_stop: '(52.40+50)×15000×0.0025 = 3840',
+        pnl_stop_net: '-36000 - 3840 = -39840',
+        rr: '49935 / 39840 ≈ 1.25'
+      }
+    },
+    dry_sell_C5TC: {
+      setup: 'SELL 30 lots (=30 days) C5TC month @ 18000 $/day, target 16000, stop 19500, commission 0.25%/side',
+      total_qty_days: dryQty,
+      notional: dryNotional,
+      pnl_target: Math.round(dryPnlT * 100) / 100,
+      pnl_stop: Math.round(dryPnlS * 100) / 100,
+      rr: Math.round((dryPnlT / Math.abs(dryPnlS)) * 100) / 100,
+      check: {
+        qty: '30 days',
+        notional: '18000 × 30 = 540000',
+        pnl_target_gross: '(18000-16000)×30 = 60000',
+        commission: '(18000+16000)×30×0.0025 = 2550',
+        pnl_target_net: '60000 - 2550 = 57450',
+        pnl_stop_gross: '(18000-19500)×30 = -45000',
+        commission_stop: '(18000+19500)×30×0.0025 = 2812.5',
+        pnl_stop_net: '-45000 - 2812.5 = -47812.5',
+        rr: '57450 / 47812.5 ≈ 1.20'
+      }
+    }
+  };
+};
+
+loadCurves();
+</script>
+</body>
+</html>

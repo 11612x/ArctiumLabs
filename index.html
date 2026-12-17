@@ -200,13 +200,15 @@
     background: var(--bg);
   }
 
-  #tab-ship-finance.active {
+  #tab-ship-finance.active,
+  #tab-ffacalc.active {
     display: flex;
     flex-direction: column;
     min-height: calc(100vh - 80px);
   }
 
-  #tab-ship-finance iframe {
+  #tab-ship-finance iframe,
+  #tab-ffacalc iframe {
     flex: 1;
     width: 100%;
     min-height: 560px;
@@ -4583,6 +4585,7 @@
       <button type="button" class="tab-more-item" role="menuitem" data-tab="tab-bunkers">Bunkers</button>
       <button type="button" class="tab-more-item" role="menuitem" data-tab="tab-tank-cleaning">Tank Cleaning</button>
       <button type="button" class="tab-more-item" role="menuitem" data-tab="tab-ship-finance">Ship Finance</button>
+      <button type="button" class="tab-more-item" role="menuitem" data-tab="tab-ffacalc">FFA Pre-Trade</button>
       <button type="button" class="tab-more-item" role="menuitem" data-tab="tab-voyage-actual">Voyage Actual</button>
     </div>
   </div>
@@ -4951,6 +4954,9 @@
 <div class="tab-panel" id="tab-ship-finance">
   <iframe id="shipFinanceFrame" data-src="ship-finance-calculator.html?v=20260528q" title="Ship finance calculator"></iframe>
 </div>
+<div class="tab-panel" id="tab-ffacalc">
+  <iframe id="ffaCalcFrame" data-src="ffacalc.html" title="FFA pre-trade calculator"></iframe>
+</div>
 
 <div class="tab-panel" id="tab-voyage-actual">
   <iframe id="voyageActualFrame" data-src="voyage-actual.html" title="Voyage Actual"></iframe>
@@ -5244,7 +5250,7 @@ async function saveVoyageChains() {
 // ═════════════════════════════════════════════════════════════════════════════
 const TAB_STORAGE_KEY = 'arctium_active_tab';
 const ESTIMATE_TAB_IDS = ['tab-tc', 'tab-voy', 'tab-scenario-analysis'];
-const MORE_TAB_IDS = ['tab-cp', 'tab-bunkers', 'tab-tank-cleaning', 'tab-ship-finance', 'tab-voyage-actual'];
+const MORE_TAB_IDS = ['tab-cp', 'tab-bunkers', 'tab-tank-cleaning', 'tab-ship-finance', 'tab-ffacalc', 'tab-voyage-actual'];
 const VALID_TABS = ['tab-dashboard', 'tab-watchlist', 'tab-ffa', 'tab-tc', 'tab-voy', 'tab-scenario-analysis', 'tab-emissions', 'tab-route', ...MORE_TAB_IDS];
 const SHIP_FINANCE_IFRAME_SRC = 'ship-finance-calculator.html?v=20260528q';
 
@@ -5256,6 +5262,7 @@ const TAB_IFRAME_IDS = {
   'tab-bunkers': 'bunkerFrame',
   'tab-tank-cleaning': 'tankCleaningFrame',
   'tab-ship-finance': 'shipFinanceFrame',
+  'tab-ffacalc': 'ffaCalcFrame',
   'tab-scenario-analysis': 'scenarioAnalysisFrame',
   'tab-voyage-actual': 'voyageActualFrame',
   'tab-ffa': 'ffaFrame'
@@ -5500,7 +5507,7 @@ function switchTab(id) {
   if (id === 'tab-voy') {
     wirePortAutocompleteForAppSafe();
   }
-  if (id === 'tab-watchlist' || id === 'tab-emissions' || id === 'tab-bunkers' || id === 'tab-tank-cleaning' || id === 'tab-ship-finance' || id === 'tab-route' || id === 'tab-cp' || id === 'tab-scenario-analysis' || id === 'tab-voyage-actual' || id === 'tab-ffa') {
+  if (id === 'tab-watchlist' || id === 'tab-emissions' || id === 'tab-bunkers' || id === 'tab-tank-cleaning' || id === 'tab-ship-finance' || id === 'tab-ffacalc' || id === 'tab-route' || id === 'tab-cp' || id === 'tab-scenario-analysis' || id === 'tab-voyage-actual' || id === 'tab-ffa') {
     postIframeUiState();
   }
 }
@@ -5745,7 +5752,7 @@ async function authOnLogin(user) {
   dashE2UnresolvedInit();
   const afterDataReady = () => {
     applyRoleUI();
-    if (['tab-watchlist', 'tab-emissions', 'tab-bunkers', 'tab-tank-cleaning', 'tab-ship-finance', 'tab-route', 'tab-scenario-analysis', 'tab-voyage-actual', 'tab-ffa'].includes(getActiveTab())) postIframeUiState();
+    if (['tab-watchlist', 'tab-emissions', 'tab-bunkers', 'tab-tank-cleaning', 'tab-ship-finance', 'tab-ffacalc', 'tab-route', 'tab-scenario-analysis', 'tab-voyage-actual', 'tab-ffa'].includes(getActiveTab())) postIframeUiState();
     livePosRefreshUI();
     void reloadDashE2UnresolvedComments();
     if (typeof twelveQuotesUpdateAdminUi === 'function') twelveQuotesUpdateAdminUi();
